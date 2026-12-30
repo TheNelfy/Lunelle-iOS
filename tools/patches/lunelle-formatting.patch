@@ -1,0 +1,499 @@
+diff --git a/Tests/ComposerHarness/Tests/HarnessLunelleFormattingToolbarTests.swift b/Tests/ComposerHarness/Tests/HarnessLunelleFormattingToolbarTests.swift
+new file mode 100644
+index 0000000..e7bdf64
+--- /dev/null
++++ b/Tests/ComposerHarness/Tests/HarnessLunelleFormattingToolbarTests.swift
+@@ -0,0 +1,120 @@
++import XCTest
++import UIKit
++import TelegramCore
++import ChatInputTextNode
++@testable import ComposerHarnessLib
++
++/// Mounted production composer and its actual UIButton targets. The only stand-in is a URL
++/// answer from the existing test host; no Telegram account, actual network, or OS dialog.
++final class HarnessLunelleFormattingToolbarTests: XCTestCase {
++    private func find(_ id: String, in view: UIView) -> UIView? {
++        if view.accessibilityIdentifier == id { return view }
++        for child in view.subviews {
++            if let result = find(id, in: child) { return result }
++        }
++        return nil
++    }
++
++    private func button(_ name: String, _ host: HarnessPanelHost) throws -> UIButton {
++        let row = try XCTUnwrap(find("lunelle.format.toolbar", in: host.panel.view))
++        XCTAssertFalse(row.isHidden)
++        let b = try XCTUnwrap(find("lunelle.format." + name, in: row) as? UIButton)
++        XCTAssertFalse(b.accessibilityLabel?.isEmpty ?? true)
++        XCTAssertGreaterThanOrEqual(b.bounds.width, 44)
++        XCTAssertGreaterThanOrEqual(b.bounds.height, 44)
++        return b
++    }
++
++    private func tap(_ name: String, _ host: HarnessPanelHost, _ root: HarnessRootViewController) throws {
++        let b = try button(name, host)
++        XCTAssertTrue(b.isEnabled, name)
++        // sendActions on a disabled control is not a real tap.
++        guard b.isEnabled else { return }
++        b.sendActions(for: .touchUpInside)
++        HarnessEngine.settle(root)
++    }
++
++    func testLegacySelectionFormattingClearLinkAndUndo() throws {
++        let value = try HarnessLegacy.arrange(HarnessContent.plainText("🙂 café"))
++        defer { value.root.linkPromptOverride = nil; HarnessLegacy.restore(value) }
++        let range = NSRange(location: 3, length: 4) // UIKit uses UTF-16, not Character offsets.
++        HarnessLegacy.select(value, range)
++        try tap("bold", value.host, value.root)
++        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.bold }), "café")
++        try tap("italic", value.host, value.root)
++        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.italic }), "café")
++        value.root.linkPromptOverride = { text, _ in
++            XCTAssertEqual(text, "café")
++            return "https://example.org/path"
++        }
++        try tap("link", value.host, value.root)
++        try tap("clear", value.host, value.root)
++        let result = HarnessLegacy.content(value)
++        XCTAssertEqual(result.plainText, "🙂 café")
++        XCTAssertEqual(HarnessLegacy.text(in: result, where: { $0.bold || $0.italic }), "")
++        XCTAssertEqual(HarnessLegacy.text(in: result, where: { $0.entity == .url("https://example.org/path") }), "café")
++        XCTAssertEqual(value.textView.selectedRange, range)
++        let undo = try XCTUnwrap(value.textView.undoManager)
++        undo.undo()
++        HarnessEngine.settle(value.root)
++        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.bold && $0.italic }), "café")
++    }
++
++    func testLegacySpoilerMonoAndQuote() throws {
++        let value = try HarnessLegacy.arrange(HarnessContent.plainText("word"))
++        defer { HarnessLegacy.restore(value) }
++        HarnessLegacy.select(value, NSRange(location: 0, length: 4))
++        try tap("spoiler", value.host, value.root)
++        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.spoiler }), "word")
++        XCTAssertFalse(try button("monospace", value.host).isEnabled)
++        try tap("spoiler", value.host, value.root)
++        try tap("monospace", value.host, value.root)
++        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.monospace }), "word")
++        XCTAssertFalse(try button("spoiler", value.host).isEnabled)
++        try tap("clear", value.host, value.root)
++        try tap("quote", value.host, value.root)
++        guard case .blockQuote? = HarnessLegacy.content(value).blocks.first else {
++            return XCTFail("Quote did not produce a Telegram quote block")
++        }
++    }
++
++    func testNewlineReplacesSelectionAndRowHidesOnBlur() throws {
++        let value = try HarnessLegacy.arrange(HarnessContent.plainText("a🙂b"))
++        defer { HarnessLegacy.restore(value) }
++        HarnessLegacy.select(value, NSRange(location: 1, length: 2))
++        try tap("newline", value.host, value.root)
++        XCTAssertEqual(HarnessLegacy.content(value).plainText, "a\nb")
++        XCTAssertEqual(value.textView.selectedRange, NSRange(location: 2, length: 0))
++        XCTAssertFalse(try button("bold", value.host).isEnabled)
++        _ = value.node.resignInputFirstResponder()
++        HarnessEngine.settle(value.root)
++        XCTAssertTrue(find("lunelle.format.toolbar", in: value.host.panel.view)?.isHidden ?? true)
++    }
++
++    func testNativeToolbarPreservesHeadingAndUndoStep() throws {
++        let root = try HarnessEngine.root()
++        let host = try XCTUnwrap(root.panelHost)
++        let node = try HarnessEngine.node(host)
++        host.setInputContent(ChatInputContent(blocks: [
++            .paragraph(ChatInputParagraph(style: .heading1, list: nil, runs: [ChatInputRun(text: "Title")])),
++            HarnessEngine.paragraph("body")
++        ]))
++        _ = node.makeInputFirstResponder()
++        defer { _ = node.resignInputFirstResponder() }
++        HarnessEngine.settle(root)
++        node.selectedRange = NSRange(location: 6, length: 4)
++        HarnessEngine.settle(root)
++        try tap("bold", host, root)
++        let result = node.currentInputContent().content
++        guard case let .paragraph(first)? = result.blocks.first else { return XCTFail("Missing heading") }
++        XCTAssertEqual(first.style, .heading1)
++        XCTAssertEqual(HarnessLegacy.text(in: result, where: { $0.bold }), "body")
++        try tap("clear", host, root)
++        XCTAssertEqual(HarnessLegacy.text(in: node.currentInputContent().content, where: { $0.bold }), "")
++        let view = try HarnessEngine.textView(in: root)
++        let undo = try XCTUnwrap(view.undoManager)
++        undo.undo()
++        HarnessEngine.settle(root)
++        XCTAssertEqual(HarnessLegacy.text(in: node.currentInputContent().content, where: { $0.bold }), "body")
++    }
++}
+diff --git a/submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer/Sources/RichTextEditorChatInputNode.swift b/submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer/Sources/RichTextEditorChatInputNode.swift
+index 4d13684..83b954c 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer/Sources/RichTextEditorChatInputNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatRichTextEditorComposer/Sources/RichTextEditorChatInputNode.swift
+@@ -930,6 +930,13 @@ public final class RichTextEditorChatInputNode: ASDisplayNode, ChatRichTextInput
+     public var onPasteMedia: (() -> Bool)? { didSet { self.editorView.onPasteMedia = onPasteMedia } }
+     public var pastedMarkdownFragmentParser: ((String) -> Document?)? { didSet { self.editorView.plainTextFragmentTransformer = self.pastedMarkdownFragmentParser } }
+ 
++    /// Forward to the active rich editor, never through the structural-to-flat projection.
++    public func lunelleInsertLineBreak() {
++        self.editorView.insertText("\n")
++    }
++
++    public var lunelleCanLinkSelection: Bool { return self.editorView.linkReachesSelection }
++
+     public func performFormatAction(_ action: ChatRichTextFormatAction) {
+         switch action {
+         case .bold: self.editorView.toggleBold()
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+index 22e73b7..e256368 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/ChatTextInputPanelNode.swift
+@@ -390,6 +390,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     private var initializedPlaceholder = false
+     
+     private var keepSendButtonEnabled = false
++    private var lunelleToolbar: LunelleFormattingToolbar?
++    private var lunelleToolbarSpace: CGFloat = 0.0
+     private var extendedSearchLayout = false
+     
+     public var isMediaDeleted: Bool = false
+@@ -1669,7 +1671,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         let maxHeight = max(maxHeight, 40.0)
+         
+         let textFieldInsets = self.textFieldInsets(metrics: metrics, bottomInset: bottomInset)
+-        let fieldMaxHeight = self.textFieldMaxHeight(maxHeight, metrics: metrics, bottomInset: bottomInset)
++        let fieldMaxHeight = self.textFieldMaxHeight(maxHeight - self.lunelleToolbarSpace, metrics: metrics, bottomInset: bottomInset)
+         
+         var accessoryButtonsWidth: CGFloat = 0.0
+         var firstButton = true
+@@ -2034,6 +2036,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         let previousAdditionalSideInsets = self.validLayout?.4
+         self.validLayout = (width, leftInset, rightInset, bottomInset, additionalSideInsets, maxHeight, maxOverlayHeight, metrics, isSecondary, isMediaInputExpanded, deviceMetrics)
+         
++        let lunelleSafeLeft = leftInset
++        let lunelleSafeRight = rightInset
+         let defaultGlassTintColor: GlassBackgroundView.TintColor
+         let defaultGlassTintWithInnerColor: GlassBackgroundView.TintColor
+         if case .clear = interfaceState.preferredGlassType {
+@@ -2196,6 +2200,15 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         // While dictating the field is a text field with its send button, before any word has come in too.
+         let isDictating = self.dictationStorage?.isDictating ?? false
+         let inputHasText = !isRecording && (inputHasActualText || isDictating)
++        // The row is a sibling of the field and owns its share of the height budget; it is not
++        // overlaid on the draft, keyboard, send controls, attachment preview or chat history.
++        let lunelleIsTextMode: Bool
++        if case .text = interfaceState.inputMode { lunelleIsTextMode = true } else { lunelleIsTextMode = false }
++        let showsLunelleToolbar = lunelleIsTextMode && self.isFocused && !sendingTextDisabled &&
++            !isRecording && !isDictating && !isAgentLayout && !displayBotStartButton &&
++            !isSecondary && !hasMediaDraft && !self.extendedSearchLayout && !isMediaInputExpanded &&
++            maxHeight >= LunelleFormattingToolbar.height + 58.0
++        self.lunelleToolbarSpace = showsLunelleToolbar ? LunelleFormattingToolbar.height : 0.0
+         
+         // A drag from the microphone up and to the left turns a voice recording into dictation.
+         let couldDictate = !sendingTextDisabled && self.dictation.canDictate(interfaceState: interfaceState)
+@@ -4648,9 +4661,30 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+ 
+         if isAgentLayout && !isAgentCollapsed {
++            self.lunelleToolbar?.isHidden = true
+             return contentHeight + self.agentContainerExtraBottomInset
+         }
+-        return contentHeight
++        if showsLunelleToolbar {
++            let toolbar: LunelleFormattingToolbar
++            if let current = self.lunelleToolbar {
++                toolbar = current
++            } else {
++                toolbar = LunelleFormattingToolbar(frame: .zero)
++                toolbar.onCommand = { [weak self] in self?.lunelleRunCommand($0) }
++                self.view.addSubview(toolbar)
++                self.lunelleToolbar = toolbar
++            }
++            toolbar.isHidden = false
++            let availableWidth = max(0.0, width - lunelleSafeLeft - lunelleSafeRight - 12.0)
++            let rowWidth = min(availableWidth, CGFloat(LunelleFormattingToolbar.Command.allCases.count) * 54.0)
++            let rowFrame = CGRect(x: lunelleSafeLeft + 6.0 + floor((availableWidth - rowWidth) * 0.5), y: contentHeight, width: rowWidth, height: self.lunelleToolbarSpace)
++            // The field and the row move together; no detached button animations across orientation changes.
++            transition.updateFrame(view: toolbar, frame: rowFrame)
++            self.lunelleUpdateCommands()
++        } else {
++            self.lunelleToolbar?.isHidden = true
++        }
++        return contentHeight + self.lunelleToolbarSpace
+     }
+     
+     private func overscrollIslandAnchor() -> (container: UIView, anchorFrame: CGRect) {
+@@ -4808,6 +4842,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     }
+     
+     public func chatInputTextNodeDidUpdateText() {
++        self.lunelleUpdateCommands()
+         if self.ignoreChatInputTextNodeDidUpdateText {
+             return
+         }
+@@ -5632,7 +5667,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+             let baseWidth = width - leftInset - self.leftMenuInset - rightInset - self.rightSlowModeInset + self.currentTextInputBackgroundWidthOffset - additionalSideInsets.right
+             let (_, textFieldHeight, _) = self.calculateTextFieldMetrics(width: baseWidth, sendActionControlsWidth: self.sendActionButtons.bounds.width, maxHeight: maxHeight, metrics: metrics, bottomInset: bottomInset, interfaceState: interfaceState)
+             let panelHeight = self.panelHeight(textFieldHeight: textFieldHeight, metrics: metrics, bottomInset: bottomInset)
+-            if !self.bounds.size.height.isEqual(to: panelHeight) {
++            if !self.bounds.size.height.isEqual(to: panelHeight + self.lunelleToolbarSpace) {
+                 self.updateHeight(animated)
+             } else {
+                 if let richTextInputNode = self.richTextInputNode {
+@@ -5717,6 +5752,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+     }
+     
+     public func chatInputTextNodeDidChangeSelection(dueToEditing: Bool) {
++        self.lunelleUpdateCommands()
+         if !dueToEditing && !self.updatingInputState {
+             let inputTextState = self.inputTextState
+             self.interfaceInteraction?.updateTextInputStateAndMode({ _, inputMode in return (inputTextState, inputMode) })
+@@ -5762,6 +5798,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+         
+         self.inputMenu.activate()
++        self.updateHeight(false)
+         
+         if let touchDownGestureRecognizer = self.touchDownGestureRecognizer {
+             self.richTextInputNode?.inputView.addGestureRecognizer(touchDownGestureRecognizer)
+@@ -5780,6 +5817,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+ 
+         self.storedInputLanguage = richTextInputNode.primaryLanguage
+         self.inputMenu.deactivate()
++        self.lunelleToolbar?.isHidden = true
++        self.updateHeight(false)
+         self.dismissedEmojiSuggestionPosition = nil
+         
+         if let presentationInterfaceState = self.presentationInterfaceState, !self.skipPresentationInterfaceStateUpdate {
+@@ -6193,6 +6232,113 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
+         }
+     }
+     
++    private func lunelleAvailableCommands() -> Set<LunelleFormattingToolbar.Command> {
++        guard let node = self.richTextInputNode, node.isInputFirstResponder, !self.sendingTextDisabled else { return [] }
++        var enabled: Set<LunelleFormattingToolbar.Command> = [.newline]
++        if let rich = node as? RichTextEditorChatInputNode {
++            // The flattened coordinate system does not describe a table-cell selection. Only query
++            // selected text once per update and never use it to rebuild the rich document.
++            guard !rich.selectedRichText().isEmpty else { return enabled }
++            if rich.canPerformFormatAction(.quote) { enabled.insert(.quote) }
++            if rich.canPerformFormatAction(.clearFormatting) { enabled.insert(.clear) }
++            if rich.canPerformFormatAction(.bold) { enabled.insert(.bold) }
++            if rich.canPerformFormatAction(.italic) { enabled.insert(.italic) }
++            if rich.canPerformFormatAction(.monospace) { enabled.insert(.monospace) }
++            if rich.canPerformFormatAction(.spoiler) { enabled.insert(.spoiler) }
++            if rich.lunelleCanLinkSelection { enabled.insert(.link) }
++        } else if let legacy = node.inputView as? ChatInputTextView {
++            guard legacy.markedTextRange == nil else { return [] }
++            let range = legacy.selectedRange
++            let text = legacy.textStorage
++            guard range.location >= 0, range.length > 0, range.location <= text.length,
++                  range.length <= text.length - range.location else { return enabled }
++            enabled = Set(LunelleFormattingToolbar.Command.allCases)
++            text.enumerateAttributes(in: range, options: .longestEffectiveRangeNotRequired) { attributes, _, _ in
++                if let block = attributes[ChatTextInputAttributes.block] as? ChatTextInputTextQuoteAttribute, case .code = block.kind {
++                    enabled.subtract([.bold, .italic, .monospace, .spoiler, .link])
++                }
++                if attributes[ChatTextInputAttributes.monospace] != nil { enabled.subtract([.spoiler, .link]) }
++                if attributes[ChatTextInputAttributes.spoiler] != nil || attributes[ChatTextInputAttributes.textUrl] != nil ||
++                    attributes[ChatTextInputAttributes.textMention] != nil || attributes[ChatTextInputAttributes.date] != nil {
++                    enabled.remove(.monospace)
++                }
++            }
++        } else {
++            return []
++        }
++        if self.presentationInterfaceState?.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat {
++            enabled.subtract([.quote, .spoiler])
++        }
++        return enabled
++    }
++
++    private func lunelleUpdateCommands() {
++        guard let toolbar = self.lunelleToolbar, !toolbar.isHidden, let state = self.presentationInterfaceState else { return }
++        let strings = state.strings
++        let russian = strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        let available = self.lunelleAvailableCommands()
++        toolbar.backgroundColor = state.theme.list.itemBlocksBackgroundColor
++        toolbar.update(tint: state.theme.chat.inputPanel.panelControlAccentColor, title: { command in
++            switch command {
++            case .newline: return russian ? "Новая строка" : "New line"
++            case .clear: return russian ? "Снять оформление текста" : "Clear inline formatting"
++            case .quote: return strings.TextFormat_Quote
++            case .spoiler: return strings.TextFormat_Spoiler
++            case .bold: return strings.TextFormat_Bold
++            case .italic: return strings.TextFormat_Italic
++            case .monospace: return strings.TextFormat_Monospace
++            case .link: return strings.TextFormat_Link
++            }
++        }, enabled: { available.contains($0) })
++    }
++
++    private func lunelleRunCommand(_ command: LunelleFormattingToolbar.Command) {
++        guard self.lunelleToolbar?.isHidden == false, self.lunelleAvailableCommands().contains(command), let node = self.richTextInputNode else { return }
++        defer { self.lunelleUpdateCommands() }
++        if command == .newline {
++            // Insert a literal line break. Never dispatch the hardware Return shortcut (which can send).
++            if let rich = node as? RichTextEditorChatInputNode {
++                rich.lunelleInsertLineBreak()
++            } else if let legacy = node.inputView as? ChatInputTextView {
++                legacy.insertText("\n")
++            }
++            return
++        }
++        if command == .link {
++            self.interfaceInteraction?.openLinkEditing()
++            return
++        }
++        if node.usesNativeRichTextEngine {
++            switch command {
++            case .clear: node.performFormatAction(.clearFormatting)
++            case .quote: node.performFormatAction(.quote)
++            case .spoiler: node.performFormatAction(.spoiler)
++            case .bold: node.performFormatAction(.bold)
++            case .italic: node.performFormatAction(.italic)
++            case .monospace: node.performFormatAction(.monospace)
++            case .link, .newline: break
++            }
++        } else {
++            switch command {
++            case .clear:
++                _ = self.performLegacyFormatShortcut { current in
++                    let range = NSRange(location: current.selectionRange.lowerBound, length: current.selectionRange.count)
++                    let result = lunelleClearingInlineMarks(current.inputText, range: range, keys: [
++                        ChatTextInputAttributes.bold, ChatTextInputAttributes.italic, ChatTextInputAttributes.monospace,
++                        ChatTextInputAttributes.strikethrough, ChatTextInputAttributes.underline, ChatTextInputAttributes.spoiler
++                    ])
++                    return ChatTextInputState(inputText: result, selectionRange: current.selectionRange)
++                }
++            case .quote: self.formatAttributesQuote(self)
++            case .spoiler: self.formatAttributesSpoiler(self)
++            case .bold: self.formatAttributesBold(self)
++            case .italic: self.formatAttributesItalic(self)
++            case .monospace: self.formatAttributesMonospace(self)
++            case .link, .newline: break
++            }
++        }
++    }
++
+     @objc public func formatAttributesBold(_ sender: Any) {
+         self.inputMenu.back()
+         self.applyFormattingAttribute(ChatTextInputAttributes.bold, value: nil)
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleFormattingToolbar.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleFormattingToolbar.swift
+new file mode 100644
+index 0000000..d8320dd
+--- /dev/null
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleFormattingToolbar.swift
+@@ -0,0 +1,96 @@
++import UIKit
++
++/// The chat composer owns this view. It does not own an editor or become first responder.
++final class LunelleFormattingToolbar: UIView {
++    enum Command: String, CaseIterable {
++        case newline, clear, quote, spoiler, bold, italic, monospace, link
++
++        fileprivate var symbol: String {
++            switch self {
++            case .newline: return "return"
++            case .clear: return "textformat"
++            case .quote: return "text.quote"
++            case .spoiler: return "eye.slash"
++            case .bold: return "bold"
++            case .italic: return "italic"
++            case .monospace: return "chevron.left.slash.chevron.right"
++            case .link: return "link"
++            }
++        }
++
++        fileprivate var fallback: String {
++            switch self {
++            case .newline: return "↵"
++            case .clear: return "Aa"
++            case .quote: return "❝"
++            case .spoiler: return "◌"
++            case .bold: return "B"
++            case .italic: return "I"
++            case .monospace: return "</>"
++            case .link: return "↗"
++            }
++        }
++    }
++
++    static let height: CGFloat = 44.0
++    var onCommand: ((Command) -> Void)?
++    private let scroll = UIScrollView()
++    private var entries: [(Command, UIButton)] = []
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        self.accessibilityIdentifier = "lunelle.format.toolbar"
++        self.isAccessibilityElement = false
++        self.layer.cornerRadius = 12.0
++        self.layer.cornerCurve = .continuous
++        self.clipsToBounds = true
++        self.scroll.showsHorizontalScrollIndicator = false
++        self.scroll.alwaysBounceVertical = false
++        self.scroll.scrollsToTop = false
++        self.scroll.contentInsetAdjustmentBehavior = .never
++        self.addSubview(self.scroll)
++
++        for command in Command.allCases {
++            let button = UIButton(type: .system)
++            button.accessibilityIdentifier = "lunelle.format." + command.rawValue
++            let symbolConfig = UIImage.SymbolConfiguration(pointSize: 17.0, weight: .medium)
++            if let symbol = UIImage(systemName: command.symbol, withConfiguration: symbolConfig) {
++                button.setImage(symbol, for: .normal)
++            } else {
++                button.setTitle(command.fallback, for: .normal)
++            }
++            button.addAction(UIAction { [weak self] _ in self?.onCommand?(command) }, for: .touchUpInside)
++            self.scroll.addSubview(button)
++            self.entries.append((command, button))
++        }
++    }
++
++    required init?(coder: NSCoder) { return nil }
++
++    /// A narrow composer scrolls rather than clipping actions or shrinking their touch targets.
++    override func layoutSubviews() {
++        super.layoutSubviews()
++        let previousWidth = self.scroll.bounds.width
++        self.scroll.frame = self.bounds
++        let width = max(Self.height, min(54.0, floor(self.bounds.width / CGFloat(self.entries.count))))
++        let rowWidth = width * CGFloat(self.entries.count)
++        let gutter = max(0.0, floor((self.bounds.width - rowWidth) / 2.0))
++        let rtl = self.effectiveUserInterfaceLayoutDirection == .rightToLeft
++        for (index, entry) in self.entries.enumerated() {
++            let column = rtl ? self.entries.count - 1 - index : index
++            entry.1.frame = CGRect(x: gutter + CGFloat(column) * width, y: 0, width: width, height: self.bounds.height)
++        }
++        self.scroll.contentSize = CGSize(width: max(self.bounds.width, rowWidth), height: self.bounds.height)
++        if rtl && previousWidth != self.bounds.width {
++            self.scroll.contentOffset.x = max(0.0, rowWidth - self.bounds.width)
++        }
++    }
++
++    func update(tint: UIColor, title: (Command) -> String, enabled: (Command) -> Bool) {
++        self.tintColor = tint
++        for (command, button) in self.entries {
++            button.accessibilityLabel = title(command)
++            button.isEnabled = enabled(command)
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleInlineFormatting.swift b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleInlineFormatting.swift
+new file mode 100644
+index 0000000..0b117a4
+--- /dev/null
++++ b/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleInlineFormatting.swift
+@@ -0,0 +1,12 @@
++import Foundation
++
++// A clear-style command must not throw away links, mentions, custom emoji, or collapsed quotes.
++// Keep the keys a caller intentionally clears explicit; the default NSAttributedString "clear
++// everything" strategy loses entities and block structure in a Telegram draft.
++func lunelleClearingInlineMarks(_ text: NSAttributedString, range: NSRange, keys: [NSAttributedString.Key]) -> NSAttributedString {
++    guard range.location >= 0, range.length > 0, range.location <= text.length,
++          range.length <= text.length - range.location else { return text }
++    let result = NSMutableAttributedString(attributedString: text)
++    for key in keys { result.removeAttribute(key, range: range) }
++    return result
++}
