@@ -26,12 +26,15 @@ jobs:
           sw_vers
           df -h
           sysctl hw.memsize hw.ncpu
-          if ! xcodebuild -version | grep -q '^Xcode 27\.1$'; then
+          # Capture complete stdout before testing, to avoid early pipe closure.
+          xcode_version="$(xcodebuild -version)"
+          if [[ "${xcode_version%%$'\n'*}" != 'Xcode 27.1' ]]; then
             test -d /Applications/Xcode_27.1.app/Contents/Developer
             sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+            xcode_version="$(xcodebuild -version)"
           fi
-          xcodebuild -version
-          xcodebuild -version | grep -q '^Xcode 27\.1$'
+          printf '%s\n' "$xcode_version"
+          [[ "${xcode_version%%$'\n'*}" == 'Xcode 27.1' ]]
       - name: Fetch pinned upstream source
         run: |
           set -euo pipefail
