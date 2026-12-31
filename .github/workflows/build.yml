@@ -2,7 +2,7 @@ name: Build Lunelle native iOS v2 preview
 on:
   workflow_dispatch:
   push:
-    branches: [features/lunelle-native-v2-r1]
+    branches: [features/lunelle-native-v2-r2]
     paths:
       - 'tools/**'
       - '.github/workflows/build.yml'
@@ -106,6 +106,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
   composer_simulator:
+    if: github.event_name == 'workflow_dispatch'
     # Separate standard public runner so simulator tests don't block IPA delivery.
     runs-on: xcode-27
     timeout-minutes: 240
