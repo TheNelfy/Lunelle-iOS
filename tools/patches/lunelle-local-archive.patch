@@ -1,0 +1,629 @@
+diff --git a/submodules/SettingsUI/Sources/LunelleArchiveController.swift b/submodules/SettingsUI/Sources/LunelleArchiveController.swift
+new file mode 100644
+index 0000000..b5a410b
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/LunelleArchiveController.swift
+@@ -0,0 +1,249 @@
++import Foundation
++import UIKit
++import Display
++import AsyncDisplayKit
++import AccountContext
++import TelegramPresentationData
++import PresentationDataUtils
++import QuickLook
++
++public func lunelleArchiveController(context: AccountContext) -> ViewController {
++    return LunelleArchiveController(context: context)
++}
++
++private final class LunelleArchiveController: ViewController, UITableViewDataSource, UITableViewDelegate, QLPreviewControllerDataSource {
++    private let store: LunelleArchiveStore
++    private let presentationData: PresentationData
++    private let table = UITableView(frame: .zero, style: .insetGrouped)
++    private var copies: [LunelleArchiveEntry] = []
++    private var previewURL: URL?
++    private var russian: Bool { presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") }
++    private func tr(_ ru: String, _ en: String) -> String { russian ? ru : en }
++
++    init(context: AccountContext) {
++        self.store = LunelleArchiveStore(accountPath: context.account.basePath)
++        self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
++        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
++        self.title = tr("Локальные копии", "Local copies")
++        self.statusBar.statusBarStyle = presentationData.theme.rootController.statusBarStyle.style
++        self.navigationItem.backBarButtonItem = UIBarButtonItem(title: presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
++        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: tr("Очистить", "Delete all"), style: .plain, target: self, action: #selector(clearAll))
++        self.overrideUserInterfaceStyle = presentationData.theme.overallDarkAppearance ? .dark : .light
++    }
++
++    required init?(coder: NSCoder) { return nil }
++
++    override func loadDisplayNode() {
++        self.displayNode = ASDisplayNode()
++        self.displayNode.backgroundColor = presentationData.theme.list.blocksBackgroundColor
++        self.displayNodeDidLoad()
++        table.dataSource = self
++        table.delegate = self
++        table.backgroundColor = presentationData.theme.list.blocksBackgroundColor
++        table.contentInsetAdjustmentBehavior = .never
++        table.accessibilityIdentifier = "lunelle.archive.list"
++        self.view.addSubview(table)
++        refresh()
++    }
++
++    override func viewWillAppear(_ animated: Bool) {
++        super.viewWillAppear(animated)
++        refresh()
++    }
++
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        super.containerLayoutUpdated(layout, transition: transition)
++        let top = max(layout.safeInsets.top, self.navigationLayout(layout: layout).navigationFrame.maxY)
++        transition.updateFrame(view: table, frame: CGRect(x: layout.safeInsets.left, y: top, width: max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right), height: max(0, layout.size.height - top - layout.safeInsets.bottom)))
++    }
++
++    private func refresh() {
++        do {
++            self.copies = try store.entries()
++            table.backgroundView = copies.isEmpty ? emptyLabel(tr("Нет локальных копий.\nУдерживайте обычное сообщение и выберите «Сохранить локальную копию». Данные не восстанавливаются автоматически.", "No local copies.\nLong-press an ordinary message and choose Save local copy. Nothing is recovered automatically.")) : nil
++        } catch {
++            self.copies = []
++            table.backgroundView = emptyLabel(tr("Не удалось прочитать локальные копии.", "Local copies could not be read."))
++        }
++        table.reloadData()
++    }
++
++    private func emptyLabel(_ text: String) -> UIView {
++        let label = UILabel()
++        label.text = text
++        label.textColor = presentationData.theme.list.itemSecondaryTextColor
++        label.font = .preferredFont(forTextStyle: .body)
++        label.numberOfLines = 0
++        label.textAlignment = .center
++        let container = UIView()
++        label.translatesAutoresizingMaskIntoConstraints = false
++        container.addSubview(label)
++        NSLayoutConstraint.activate([label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24), label.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24), label.centerYAnchor.constraint(equalTo: container.centerYAnchor)])
++        return container
++    }
++
++    private func kind(_ kind: LunelleArchiveKind) -> String {
++        switch kind {
++        case .text: return tr("Текст", "Text")
++        case .photo: return tr("Фото", "Photo")
++        case .video: return tr("Видео", "Video")
++        case .roundVideo: return tr("Круглое видео", "Video message")
++        case .voice: return tr("Голосовое сообщение", "Voice message")
++        case .audio: return tr("Аудио", "Audio")
++        case .file: return tr("Файл", "File")
++        }
++    }
++
++    func numberOfSections(in tableView: UITableView) -> Int { 1 }
++    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { copies.count }
++    func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
++        guard !copies.isEmpty else { return nil }
++        return tr("Копии сохранены вручную только на этом устройстве. Они не являются сообщениями Telegram.", "Copies are manually saved to this device only. They are not Telegram messages.")
++    }
++    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
++        let cell = tableView.dequeueReusableCell(withIdentifier: "copy") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "copy")
++        let entry = copies[indexPath.row]
++        let size = ByteCountFormatter.string(fromByteCount: Int64(entry.mediaBytes), countStyle: .file)
++        cell.backgroundColor = presentationData.theme.list.itemBlocksBackgroundColor
++        cell.textLabel?.textColor = presentationData.theme.list.itemPrimaryTextColor
++        cell.detailTextLabel?.textColor = presentationData.theme.list.itemSecondaryTextColor
++        cell.textLabel?.numberOfLines = 2
++        cell.textLabel?.text = entry.text.isEmpty ? kind(entry.kind) : entry.text
++        cell.detailTextLabel?.text = kind(entry.kind) + " · " + DateFormatter.localizedString(from: entry.saved, dateStyle: .short, timeStyle: .short) + (entry.format == nil ? "" : " · " + size)
++        cell.accessoryType = .disclosureIndicator
++        return cell
++    }
++
++    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
++        tableView.deselectRow(at: indexPath, animated: true)
++        guard copies.indices.contains(indexPath.row) else { return }
++        let entry = copies[indexPath.row]
++        let details = LunelleArchiveDetailController(presentationData: presentationData, entry: entry, kind: kind(entry.kind))
++        details.onOpen = { [weak self, weak details] in
++            guard let self, let details else { return }
++            do {
++                guard let url = try self.store.mediaURL(entry) else { return }
++                // Quick Look handles photos, supported MP4/M4A/video and PDF. Telegram Opus/OGG
++                // is preserved as an original file; iOS cannot be assumed to decode it in Quick Look.
++                self.previewURL = url
++                if QLPreviewController.canPreview(url as NSURL) {
++                    let preview = QLPreviewController()
++                    preview.dataSource = self
++                    details.present(preview, animated: true)
++                } else {
++                    self.share(entry, from: details)
++                }
++            } catch { self.failure(from: details) }
++        }
++        details.onShare = { [weak self, weak details] in
++            guard let self, let details else { return }
++            self.share(entry, from: details)
++        }
++        self.push(details)
++    }
++
++    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewURL == nil ? 0 : 1 }
++    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
++        return (previewURL ?? URL(fileURLWithPath: "/dev/null")) as NSURL
++    }
++
++    private func share(_ entry: LunelleArchiveEntry, from controller: ViewController) {
++        do {
++            guard try store.entries().contains(entry) else { throw LunelleArchiveError.unavailable }
++            var items: [Any] = []
++            if !entry.text.isEmpty { items.append(entry.text) }
++            if let url = try store.mediaURL(entry) { items.append(url) }
++            let share = UIActivityViewController(activityItems: items, applicationActivities: nil)
++            share.popoverPresentationController?.sourceView = controller.view
++            share.popoverPresentationController?.sourceRect = CGRect(x: controller.view.bounds.midX, y: controller.view.bounds.midY, width: 1, height: 1)
++            controller.present(share, animated: true)
++        } catch { failure(from: controller) }
++    }
++
++    private func failure(from controller: ViewController) {
++        let alert = UIAlertController(title: tr("Локальные копии", "Local copies"), message: tr("Не удалось выполнить действие.", "Could not complete the action."), preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: "OK", style: .default))
++        controller.present(alert, animated: true)
++    }
++
++    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
++        let id = copies[indexPath.row].id
++        let action = UIContextualAction(style: .destructive, title: tr("Удалить", "Delete")) { [weak self] _, _, done in
++            guard let self else { done(false); return }
++            do { try self.store.delete(id: id); self.refresh(); done(true) }
++            catch { self.failure(from: self); done(false) }
++        }
++        let config = UISwipeActionsConfiguration(actions: [action])
++        config.performsFirstActionWithFullSwipe = false
++        return config
++    }
++
++    @objc private func clearAll() {
++        let alert = UIAlertController(title: tr("Удалить все локальные копии?", "Delete every local copy?"), message: tr("Сообщения в Telegram не изменятся.", "Telegram messages are unaffected."), preferredStyle: .alert)
++        alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel))
++        alert.addAction(UIAlertAction(title: tr("Удалить", "Delete"), style: .destructive) { [weak self] _ in
++            guard let self else { return }
++            do { try self.store.deleteAll(); self.refresh() }
++            catch { self.failure(from: self) }
++        })
++        self.present(alert, animated: true)
++    }
++}
++
++private final class LunelleArchiveDetailController: ViewController {
++    private let presentationData: PresentationData
++    private let entry: LunelleArchiveEntry
++    private let text = UITextView()
++    private let actions = UIStackView()
++    var onOpen: (() -> Void)?
++    var onShare: (() -> Void)?
++    init(presentationData: PresentationData, entry: LunelleArchiveEntry, kind: String) {
++        self.presentationData = presentationData
++        self.entry = entry
++        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: presentationData))
++        self.title = kind
++        self.overrideUserInterfaceStyle = presentationData.theme.overallDarkAppearance ? .dark : .light
++    }
++    required init?(coder: NSCoder) { return nil }
++    override func loadDisplayNode() {
++        displayNode = ASDisplayNode()
++        displayNode.backgroundColor = presentationData.theme.list.blocksBackgroundColor
++        displayNodeDidLoad()
++        text.text = entry.text
++        text.textColor = presentationData.theme.list.itemPrimaryTextColor
++        text.backgroundColor = .clear
++        text.font = .preferredFont(forTextStyle: .body)
++        text.adjustsFontForContentSizeCategory = true
++        text.isEditable = false
++        text.isSelectable = true
++        text.accessibilityIdentifier = "lunelle.archive.text"
++        actions.axis = .vertical
++        actions.spacing = 4
++        actions.tintColor = presentationData.theme.list.itemAccentColor
++        let ru = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++        if entry.format != nil {
++            let open = UIButton(type: .system)
++            open.setTitle(ru ? "Открыть файл" : "Open file", for: .normal)
++            open.addAction(UIAction { [weak self] _ in self?.onOpen?() }, for: .touchUpInside)
++            open.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
++            actions.addArrangedSubview(open)
++        }
++        let share = UIButton(type: .system)
++        share.setTitle(ru ? "Поделиться копией" : "Share copy", for: .normal)
++        share.addAction(UIAction { [weak self] _ in self?.onShare?() }, for: .touchUpInside)
++        share.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
++        actions.addArrangedSubview(share)
++        view.addSubview(text)
++        view.addSubview(actions)
++    }
++    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
++        super.containerLayoutUpdated(layout, transition: transition)
++        let x = layout.safeInsets.left + 16
++        let width = max(0, layout.size.width - layout.safeInsets.left - layout.safeInsets.right - 32)
++        let y = max(layout.safeInsets.top, navigationLayout(layout: layout).navigationFrame.maxY)
++        let actionHeight = CGFloat(actions.arrangedSubviews.count) * 48
++        let buttonY = max(y, layout.size.height - layout.safeInsets.bottom - actionHeight - 8)
++        transition.updateFrame(view: text, frame: CGRect(x: x, y: y, width: width, height: max(0, buttonY - y)))
++        transition.updateFrame(view: actions, frame: CGRect(x: x, y: buttonY, width: width, height: actionHeight))
++    }
++}
+diff --git a/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift b/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift
+new file mode 100644
+index 0000000..c44146c
+--- /dev/null
++++ b/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift
+@@ -0,0 +1,181 @@
++import Foundation
++
++/// Deliberately saved copies only. This module does not know message IDs, Postbox, or the network.
++public enum LunelleArchiveFormat: String, Codable, CaseIterable {
++    case jpg, png, gif, webp, mp4, mov, ogg, mp3, m4a, pdf, txt, zip
++
++    public static func detect(_ bytes: Data, allowed: Set<Self>) -> Self? {
++        let prefix = Array(bytes.prefix(16))
++        func starts(_ signature: [UInt8]) -> Bool { return prefix.starts(with: signature) }
++        func ascii(_ value: String) -> Bool { return starts(Array(value.utf8)) }
++        let isoMedia = prefix.count >= 12 && Array(prefix[4..<8]) == Array("ftyp".utf8)
++        return allCases.first(where: { candidate in
++            guard allowed.contains(candidate) else { return false }
++            switch candidate {
++            case .jpg: return starts([0xff, 0xd8, 0xff])
++            case .png: return starts([137, 80, 78, 71, 13, 10, 26, 10])
++            case .gif: return ascii("GIF87a") || ascii("GIF89a")
++            case .webp: return ascii("RIFF") && prefix.count >= 12 && Array(prefix[8..<12]) == Array("WEBP".utf8)
++            case .mp4, .m4a, .mov: return isoMedia
++            case .ogg: return ascii("OggS")
++            case .mp3: return ascii("ID3") || (prefix.count >= 2 && prefix[0] == 0xff && prefix[1] & 0xe0 == 0xe0)
++            case .pdf: return ascii("%PDF-")
++            case .txt: return String(data: bytes, encoding: .utf8) != nil
++            case .zip: return starts([0x50, 0x4b, 0x03, 0x04]) || starts([0x50, 0x4b, 0x05, 0x06])
++            }
++        })
++    }
++}
++
++public enum LunelleArchiveKind: String, Codable {
++    case text, photo, video, roundVideo, voice, audio, file
++}
++
++public struct LunelleArchiveEntry: Codable, Equatable {
++    public let id: UUID
++    public let saved: Date
++    public let text: String
++    public let kind: LunelleArchiveKind
++    public let format: LunelleArchiveFormat?
++    public let mediaBytes: Int
++}
++
++public enum LunelleArchiveError: Error {
++    case unavailable, invalidMedia, tooLarge, quota
++}
++
++public final class LunelleArchiveStore {
++    public static let maxMediaBytes = 32 * 1024 * 1024
++    static let maxTextBytes = 128 * 1024
++    static let maxTotalBytes = 256 * 1024 * 1024
++    static let maxEntries = 128
++    private static let lock = NSLock()
++    private let root: URL
++    private let manager = FileManager.default
++
++    public init(accountPath: String) {
++        self.root = URL(fileURLWithPath: accountPath, isDirectory: true).appendingPathComponent("LunelleLocalCopies-v1", isDirectory: true)
++    }
++
++    private func synchronized<T>(_ body: () throws -> T) rethrows -> T {
++        Self.lock.lock()
++        defer { Self.lock.unlock() }
++        return try body()
++    }
++
++    private func secureDirectory(_ url: URL) throws {
++        // Unlike the Telegram media cache, these are intentional copies. Do not allow iCloud
++        // backup to upload them. Complete protection makes the copy unavailable at device lock.
++        #if os(iOS)
++        try manager.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.protectionKey: FileProtectionType.complete])
++        try manager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
++        var values = URLResourceValues()
++        values.isExcludedFromBackup = true
++        var mutable = url
++        try mutable.setResourceValues(values)
++        #else
++        try manager.createDirectory(at: url, withIntermediateDirectories: false, attributes: nil)
++        #endif
++    }
++
++    private func write(_ data: Data, at url: URL) throws {
++        #if os(iOS)
++        try data.write(to: url, options: [.atomic, .completeFileProtection])
++        #else
++        try data.write(to: url, options: .atomic)
++        #endif
++    }
++
++    private func directory(id: UUID) -> URL {
++        return root.appendingPathComponent(id.uuidString, isDirectory: true)
++    }
++
++    private func validEntryDirectory(_ url: URL) -> Bool {
++        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
++        return values.isDirectory == true && values.isSymbolicLink != true
++    }
++
++    private func loadUnlocked() throws -> [LunelleArchiveEntry] {
++        guard manager.fileExists(atPath: root.path) else { return [] }
++        guard validEntryDirectory(root) else { throw LunelleArchiveError.unavailable }
++        let children = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
++        var result: [LunelleArchiveEntry] = []
++        for child in children {
++            if child.lastPathComponent.hasPrefix(".stage-") {
++                // An interrupted atomic save is never exposed as a valid copy.
++                try manager.removeItem(at: child)
++                continue
++            }
++            guard let id = UUID(uuidString: child.lastPathComponent), validEntryDirectory(child) else { continue }
++            let metadata = child.appendingPathComponent("entry.json")
++            let values = try metadata.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
++            guard values.isRegularFile == true, values.isSymbolicLink != true,
++                  let length = values.fileSize, length <= Self.maxTextBytes * 6 + 1024 else { throw LunelleArchiveError.unavailable }
++            let entry = try JSONDecoder().decode(LunelleArchiveEntry.self, from: Data(contentsOf: metadata))
++            guard entry.id == id, entry.text.utf8.count <= Self.maxTextBytes,
++                  entry.mediaBytes >= 0, entry.mediaBytes <= Self.maxMediaBytes,
++                  (entry.kind == .text) == (entry.format == nil),
++                  (entry.format == nil) == (entry.mediaBytes == 0) else { throw LunelleArchiveError.unavailable }
++            if let format = entry.format {
++                let item = child.appendingPathComponent("media." + format.rawValue)
++                let attributes = try item.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
++                guard attributes.isRegularFile == true, attributes.isSymbolicLink != true, attributes.fileSize == entry.mediaBytes else { throw LunelleArchiveError.unavailable }
++            }
++            result.append(entry)
++        }
++        return result.sorted { $0.saved > $1.saved }
++    }
++
++    public func entries() throws -> [LunelleArchiveEntry] { try synchronized { try loadUnlocked() } }
++
++    public func save(text: String, kind: LunelleArchiveKind, bytes: Data?, allowed: Set<LunelleArchiveFormat>) throws {
++        try synchronized {
++            guard text.utf8.count <= Self.maxTextBytes else { throw LunelleArchiveError.tooLarge }
++            var format: LunelleArchiveFormat?
++            if let bytes {
++                guard !bytes.isEmpty, bytes.count <= Self.maxMediaBytes else { throw LunelleArchiveError.tooLarge }
++                guard kind != .text, let detected = LunelleArchiveFormat.detect(bytes, allowed: allowed) else { throw LunelleArchiveError.invalidMedia }
++                format = detected
++            } else {
++                guard kind == .text && !text.isEmpty else { throw LunelleArchiveError.invalidMedia }
++            }
++            let existing = try loadUnlocked()
++            let used = existing.reduce(0) { $0 + $1.text.utf8.count + $1.mediaBytes }
++            guard existing.count < Self.maxEntries, used + text.utf8.count + (bytes?.count ?? 0) <= Self.maxTotalBytes else { throw LunelleArchiveError.quota }
++            // The authenticated account directory must already exist; never recreate an account after logout.
++            guard validEntryDirectory(root.deletingLastPathComponent()) else { throw LunelleArchiveError.unavailable }
++            if !manager.fileExists(atPath: root.path) { try secureDirectory(root) }
++            let id = UUID()
++            let stage = root.appendingPathComponent(".stage-" + id.uuidString, isDirectory: true)
++            try secureDirectory(stage)
++            defer { try? manager.removeItem(at: stage) }
++            let entry = LunelleArchiveEntry(id: id, saved: Date(), text: text, kind: kind, format: format, mediaBytes: bytes?.count ?? 0)
++            if let bytes, let format { try write(bytes, at: stage.appendingPathComponent("media." + format.rawValue)) }
++            try write(try JSONEncoder().encode(entry), at: stage.appendingPathComponent("entry.json"))
++            try manager.moveItem(at: stage, to: directory(id: id))
++        }
++    }
++
++    func mediaURL(_ entry: LunelleArchiveEntry) throws -> URL? {
++        try synchronized {
++            // Never open/share a stale or caller-supplied path.
++            guard try loadUnlocked().contains(entry) else { throw LunelleArchiveError.unavailable }
++            return entry.format.map { directory(id: entry.id).appendingPathComponent("media." + $0.rawValue) }
++        }
++    }
++
++    func delete(id: UUID) throws {
++        try synchronized {
++            guard try loadUnlocked().contains(where: { $0.id == id }) else { return }
++            try manager.removeItem(at: directory(id: id))
++        }
++    }
++
++    func deleteAll() throws {
++        try synchronized {
++            guard manager.fileExists(atPath: root.path) else { return }
++            guard validEntryDirectory(root) else { throw LunelleArchiveError.unavailable }
++            try manager.removeItem(at: root)
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+index 43adb0d..b1f5e4b 100644
+--- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
++++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
+@@ -1,4 +1,5 @@
+ import Foundation
++import Postbox
+ import UIKit
+ import TelegramCore
+ import AsyncDisplayKit
+@@ -1538,6 +1539,100 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+             }
+         }
+         
++        // A local copy is an explicit export of the CURRENT permitted message, not a deleted-message
++        // log. Only a single ordinary cloud message is offered, never a protected/ephemeral object.
++        if messages.count == 1, !isEmbeddedMode, !isScheduled, !isCopyProtected,
++           !chatPresentationInterfaceState.myCopyProtectionEnabled,
++           !data.messageActions.isCopyProtected, data.messageActions.options.contains(.forward),
++           lunelleArchivePayload(message) != nil {
++            let ru = chatPresentationInterfaceState.strings.baseLanguageCode.lowercased().hasPrefix("ru")
++            let title = ru ? "Сохранить локальную копию" : "Save local copy"
++            actions.append(.action(ContextMenuActionItem(text: title, icon: { theme in
++                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
++            }, action: { c, _ in
++                let messageId = message.id
++                let version = message.stableVersion
++                c?.dismiss(completion: {
++                    controllerInteraction.presentController(textAlertController(
++                        context: context, title: title,
++                        text: ru ? "Только это сообщение. Копия текста и уже загруженного файла сохранится на этом устройстве; её можно удалить в разделе «Локальные копии». Секретные, защищённые и временные сообщения не сохраняются." : "Only this message. A copy of its text and any fully downloaded supported file stays on this device until deleted in Local copies. Secret, protected and temporary messages are excluded.",
++                        actions: [
++                            TextAlertAction(type: .defaultAction, title: ru ? "Сохранить" : "Save", action: {
++                                // Re-read message and native forward/copy restrictions on confirmation.
++                                // No fetch request, no observer of deletions and no use of stale menu media.
++                                let _ = (combineLatest(
++                                    context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId)),
++                                    context.sharedContext.chatAvailableMessageActions(engine: context.engine, accountPeerId: context.account.peerId, messageIds: Set([messageId]), keepUpdated: false),
++                                    context.sharedContext.activeAccountContexts
++                                ) |> take(1) |> deliverOnMainQueue).startStandalone(next: { current, permission, accounts in
++                                    guard accounts.primary?.account.id == context.account.id,
++                                          let current, current.stableVersion == version,
++                                          !permission.isCopyProtected, permission.options.contains(.forward),
++                                          let payload = lunelleArchivePayload(current._asMessage()) else {
++                                        lunelleArchiveShowResult(context: context, controllerInteraction: controllerInteraction, russian: ru, error: LunelleArchiveError.unavailable)
++                                        return
++                                    }
++                                    // Capture a cache-only file reader now, while the message still exists.
++                                    // No caller ever requests/retries downloading a missing resource.
++                                    var reader: MediaBoxFileReader?
++                                    if let resource = payload.resource {
++                                        guard let path = context.account.postbox.mediaBox.completedResourceStoragePath(resource),
++                                              let currentReader = MediaBoxContent.reader(path: path), currentReader.contentSize > 0,
++                                              currentReader.contentSize <= Int64(LunelleArchiveStore.maxMediaBytes),
++                                              resource.size.map({ $0 == 0 || $0 == currentReader.contentSize }) ?? true else {
++                                            lunelleArchiveShowResult(context: context, controllerInteraction: controllerInteraction, russian: ru, error: LunelleArchiveError.unavailable)
++                                            return
++                                        }
++                                        reader = currentReader
++                                    }
++                                    let accountPath = context.account.basePath
++                                    let snapshotReader = reader
++                                    Queue.concurrentDefaultQueue().async {
++                                        let bytes = snapshotReader?.readAll()
++                                        Queue.mainQueue().async {
++                                            if let snapshotReader, bytes?.count != Int(snapshotReader.contentSize) {
++                                                lunelleArchiveShowResult(context: context, controllerInteraction: controllerInteraction, russian: ru, error: LunelleArchiveError.unavailable)
++                                                return
++                                            }
++                                            // Re-check existence, permission and current account after reading.
++                                            // An edit/deletion or logout while the local bytes were read cancels
++                                            // this save; no stale message is fetched or resurrected.
++                                            let _ = (combineLatest(
++                                                context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: messageId)),
++                                                context.sharedContext.chatAvailableMessageActions(engine: context.engine, accountPeerId: context.account.peerId, messageIds: Set([messageId]), keepUpdated: false),
++                                                context.sharedContext.activeAccountContexts
++                                            ) |> take(1) |> deliverOnMainQueue).startStandalone(next: { fresh, allowed, active in
++                                                guard active.primary?.account.id == context.account.id,
++                                                      let fresh, fresh.stableVersion == version,
++                                                      !allowed.isCopyProtected, allowed.options.contains(.forward),
++                                                      lunelleArchivePayload(fresh._asMessage()) != nil else {
++                                                    lunelleArchiveShowResult(context: context, controllerInteraction: controllerInteraction, russian: ru, error: LunelleArchiveError.unavailable)
++                                                    return
++                                                }
++                                                // The explicit copy is now accepted. Atomic writes under the live
++                                                // account path; the ordinary logout directory cleanup owns it too.
++                                                Queue.concurrentDefaultQueue().async {
++                                                    let error: Error?
++                                                    do {
++                                                        try LunelleArchiveStore(accountPath: accountPath).save(text: payload.text, kind: payload.kind, bytes: bytes, allowed: payload.formats)
++                                                        error = nil
++                                                    } catch let failure { error = failure }
++                                                    Queue.mainQueue().async {
++                                                        lunelleArchiveShowResult(context: context, controllerInteraction: controllerInteraction, russian: ru, error: error)
++                                                    }
++                                                }
++                                            })
++                                        }
++                                    }
++                                })
++                            }),
++                            TextAlertAction(type: .genericAction, title: chatPresentationInterfaceState.strings.Common_Cancel, action: {})
++                        ], actionLayout: .vertical
++                    ), nil)
++                })
++            })))
++        }
++
+         if resourceAvailable, !message.containsSecretMedia && !isCopyProtected {
+             var mediaReference: AnyMediaReference?
+             var isVideo = false
+@@ -4199,3 +4294,75 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
+         return self
+     }
+ }
++
++
++// Intentionally no deleted-message callback or Postbox writes. This helper describes only content
++// eligible for the explicit export. The existing native forward/copy policy is checked separately
++// before offering the action and again immediately before reading the already-complete local file.
++private struct LunelleArchivePayload {
++    let text: String
++    let kind: LunelleArchiveKind
++    let resource: TelegramMediaResource?
++    let formats: Set<LunelleArchiveFormat>
++}
++
++private func lunelleArchivePayload(_ message: EngineRawMessage) -> LunelleArchivePayload? {
++    guard message.id.namespace == Namespaces.Message.Cloud,
++          [Namespaces.Peer.CloudUser, Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel].contains(message.id.peerId.namespace),
++          message.peers[message.id.peerId] != nil, !message.id.peerId.isRepliesOrVerificationCodes,
++          !message.flags.isSending, !message.flags.contains(.Failed), !message.isCopyProtected(),
++          !message.containsSecretMedia, message.minAutoremoveOrClearTimeout == nil, message.adAttribute == nil,
++          !message.attributes.contains(where: { $0 is RestrictedContentMessageAttribute || $0 is EphemeralMessageAttribute ||
++              $0 is EphemeralReplacementMessageAttribute || $0 is EphemeralOutgoingMessageAttribute || $0 is RichTextMessageAttribute }),
++          message.text.utf8.count <= 128 * 1024 else { return nil }
++
++    // Inspect original media, not the effective/expanded media of paid, expiring or service messages.
++    guard message.media.count <= 1 else { return nil }
++    guard let media = message.media.first else {
++        guard !message.text.isEmpty else { return nil }
++        return LunelleArchivePayload(text: message.text, kind: .text, resource: nil, formats: [])
++    }
++    if media is TelegramMediaWebpage {
++        guard !message.text.isEmpty else { return nil }
++        return LunelleArchivePayload(text: message.text, kind: .text, resource: nil, formats: [])
++    }
++    if let photo = media as? TelegramMediaImage, let rep = largestImageRepresentation(photo.representations), !(rep.resource is SecretFileMediaResource) {
++        return LunelleArchivePayload(text: message.text, kind: .photo, resource: rep.resource, formats: [.jpg, .png, .webp])
++    }
++    guard let file = media as? TelegramMediaFile, !file.isSticker, !(file.resource is SecretFileMediaResource) else { return nil }
++    let format: LunelleArchiveFormat
++    switch file.mimeType.lowercased() {
++    case "video/mp4": format = .mp4
++    case "video/quicktime": format = .mov
++    case "audio/ogg", "application/ogg", "audio/opus": format = .ogg
++    case "audio/mpeg", "audio/mp3": format = .mp3
++    case "audio/mp4", "audio/x-m4a", "audio/m4a": format = .m4a
++    case "image/jpeg": format = .jpg
++    case "image/png": format = .png
++    case "image/gif": format = .gif
++    case "image/webp": format = .webp
++    case "application/pdf": format = .pdf
++    case "application/zip": format = .zip
++    case "text/plain": format = .txt
++    default: return nil
++    }
++    let kind: LunelleArchiveKind
++    if file.isVoice { guard [.ogg, .mp3, .m4a].contains(format) else { return nil }; kind = .voice }
++    else if file.isInstantVideo { guard [.mp4, .mov].contains(format) else { return nil }; kind = .roundVideo }
++    else if file.isVideo { guard [.mp4, .mov].contains(format) else { return nil }; kind = .video }
++    else if file.isMusic { guard [.ogg, .mp3, .m4a].contains(format) else { return nil }; kind = .audio }
++    else { kind = .file }
++    if let size = file.size, size > Int64(LunelleArchiveStore.maxMediaBytes) { return nil }
++    return LunelleArchivePayload(text: message.text, kind: kind, resource: file.resource, formats: [format])
++}
++
++private func lunelleArchiveShowResult(context: AccountContext, controllerInteraction: ChatControllerInteraction, russian: Bool, error: Error?) {
++    if error == nil {
++        controllerInteraction.displayUndo(.copy(text: russian ? "Локальная копия сохранена" : "Local copy saved"))
++        return
++    }
++    controllerInteraction.presentController(textAlertController(context: context,
++        title: russian ? "Локальная копия не сохранена" : "Local copy not saved",
++        text: russian ? "Сообщение или полностью загруженный файл недоступны, формат не поддерживается либо достигнут лимит локального хранилища (32 МБ на файл, 256 МБ всего, до 128 копий)." : "The message or fully downloaded file is unavailable, the format is unsupported, or the archive limit was reached (32 MB per file, 256 MB total, 128 copies).",
++        actions: [TextAlertAction(type: .defaultAction, title: "OK", action: {})]), nil)
++}
