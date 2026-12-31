@@ -441,7 +441,7 @@ index 0000000..c44146c
 +    }
 +}
 diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
-index 43adb0d..10e8651 100644
+index 43adb0d..6683c4a 100644
 --- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 +++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 @@ -1538,6 +1538,100 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
@@ -564,7 +564,7 @@ index 43adb0d..10e8651 100644
 +private func lunelleArchivePayload(_ message: EngineRawMessage) -> LunelleArchivePayload? {
 +    guard message.id.namespace == Namespaces.Message.Cloud,
 +          [Namespaces.Peer.CloudUser, Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel].contains(message.id.peerId.namespace),
-+          message.peers[message.id.peerId] != nil, !message.id.peerId.isRepliesOrVerificationCodes,
++          let peer = message.peers[message.id.peerId], !isServicePeer(peer),
 +          !message.flags.isSending, !message.flags.contains(.Failed), !message.isCopyProtected(),
 +          !message.containsSecretMedia, message.minAutoremoveOrClearTimeout == nil, message.adAttribute == nil,
 +          !message.attributes.contains(where: { $0 is RestrictedContentMessageAttribute || $0 is EphemeralMessageAttribute ||
