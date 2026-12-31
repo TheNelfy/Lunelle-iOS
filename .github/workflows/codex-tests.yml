@@ -7,6 +7,7 @@ on:
       - '.github/workflows/codex-tests.yml'
       - 'tools/patches/lunelle-formatting.patch'
       - 'tools/select_composer_simulator.py'
+      - 'tools/patches/lunelle-moderation-log.patch'
 permissions:
   contents: read
 jobs:

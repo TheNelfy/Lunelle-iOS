@@ -253,9 +253,8 @@ diff --git a/submodules/TelegramUI/Components/Chat/ChatRecentActionsController/S
 new file mode 100644
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/Chat/ChatRecentActionsController/Sources/LunelleModerationLog.swift
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,69 @@
 +import Foundation
-+import Postbox
 +import TelegramCore
 +import AccountContext
 +import SwiftSignalKit
