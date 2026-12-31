@@ -1,0 +1,165 @@
+// Test target only. No Telegram network, credential, account or authorization.
+import UIKit
+import Foundation
+import OpusBinding
+
+@main final class CaptureDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = CaptureScene.self
+        return configuration
+    }
+}
+
+private final class ComposerMount: UIViewController {
+    let toolbar = LunelleFormattingToolbar(frame: .zero)
+    private let editor = UITextView()
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.title = "Lunelle Codex"
+        self.view.backgroundColor = .systemGroupedBackground
+        self.editor.text = "Здесь можно выделить текст\nи выбрать оформление."
+        self.editor.font = .preferredFont(forTextStyle: .body)
+        self.editor.selectedRange = NSRange(location: 12, length: 14)
+        self.editor.layer.cornerRadius = 18
+        self.editor.textContainerInset = .init(top: 10, left: 9, bottom: 10, right: 9)
+        self.toolbar.update(tint: .label, surface: .secondarySystemGroupedBackground, showsDate: true,
+                            title: { $0.rawValue }, enabled: { _ in true })
+        for view in [self.toolbar, self.editor] as [UIView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            self.view.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            self.editor.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            self.editor.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            self.editor.bottomAnchor.constraint(equalTo: self.toolbar.topAnchor, constant: -8),
+            self.editor.heightAnchor.constraint(equalToConstant: 98),
+            self.toolbar.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor, constant: 6),
+            self.toolbar.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            self.toolbar.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor, constant: -6),
+            self.toolbar.heightAnchor.constraint(equalToConstant: LunelleFormattingToolbar.height)
+        ])
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        self.editor.becomeFirstResponder()
+    }
+    func verify() {
+        let scroll = self.toolbar.subviews.compactMap { $0 as? UIScrollView }.first!
+        let buttons = scroll.subviews.compactMap { $0 as? UIButton }.filter { !$0.isHidden }.sorted { $0.frame.minX < $1.frame.minX }
+        precondition(buttons.count == 12)
+        precondition(buttons.allSatisfy { $0.bounds.width >= 44 && $0.bounds.height >= 44 && $0.accessibilityLabel != nil })
+        var commands: [String] = []
+        self.toolbar.onCommand = { commands.append($0.rawValue) }
+        buttons.forEach { $0.sendActions(for: .touchUpInside) }
+        precondition(Set(commands).count == 12)
+        precondition((buttons.last?.frame.maxX ?? 0) <= scroll.contentSize.width)
+        precondition(self.editor.frame.maxY < self.toolbar.frame.minY)
+        if ProcessInfo.processInfo.arguments.contains("tail") {
+            scroll.setContentOffset(CGPoint(x: scroll.contentSize.width - scroll.bounds.width, y: 0), animated: false)
+        }
+    }
+}
+
+@objc(CaptureScene) final class CaptureScene: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private let args = ProcessInfo.processInfo.arguments
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        self.window = window
+        window.overrideUserInterfaceStyle = self.args.contains("dark") ? .dark : .light
+        window.tintColor = window.overrideUserInterfaceStyle == .dark
+            ? UIColor(red: 0.69, green: 0.62, blue: 1.0, alpha: 1)
+            : UIColor(red: 0.37, green: 0.26, blue: 0.84, alpha: 1)
+        let vc = UIViewController()
+        vc.view.backgroundColor = .systemGroupedBackground
+        window.rootViewController = vc
+        window.makeKeyAndVisible()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.show() }
+    }
+
+    private func finish(_ check: @escaping () -> Void = {}) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            check()
+            let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("ready")
+            try! Data("pass".utf8).write(to: path, options: .atomic)
+        }
+    }
+
+    private func show() {
+        guard let window else { return }
+        let app = UIApplication.shared
+        if self.args.contains("accounts") || self.args.contains("locked") {
+            let accounts = LunelleAccountsViewController(russian: true, atLogin: self.args.contains("locked"))
+            let nav = UINavigationController(rootViewController: accounts)
+            window.rootViewController = nav
+            accounts.loadViewIfNeeded()
+            if self.args.contains("accounts") {
+                accounts.finish(rows: [
+                    LunelleBackupRow(key: 101, userId: 101, title: "Дизайн", savedAt: Date(timeIntervalSince1970: 1798704000), active: true),
+                    LunelleBackupRow(key: 202, userId: 202, title: "Работа", savedAt: Date(timeIntervalSince1970: 1798531200), active: false)
+                ], message: nil)
+            }
+            self.finish {
+                precondition(accounts.tableView.numberOfSections == (self.args.contains("accounts") ? 2 : 1))
+                precondition(accounts.tableView.numberOfRows(inSection: 0) == (self.args.contains("accounts") ? 4 : 1))
+            }
+        } else if self.args.contains("composer") {
+            let mount = ComposerMount()
+            window.rootViewController = UINavigationController(rootViewController: mount)
+            self.finish { mount.verify() }
+        } else if self.args.contains("icons") {
+            let icons = LunelleAppearancePanel(russian: true, offline: false, supported: { app.supportsAlternateIcons },
+                currentIcon: { app.alternateIconName }, requestIcon: { name, finish in
+                    app.setAlternateIconName(name) { finish($0 == nil) }
+                })
+            window.rootViewController = UINavigationController(rootViewController: icons)
+            self.finish { precondition(LunelleAppearance.icons.count == 4 && LunelleAppearance.icons.allSatisfy { UIImage(named: $0.preview) != nil }) }
+        } else if self.args.contains("launch") {
+            let support = try! FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let storage = try! LunelleContainer.resolve(bundle: Bundle.main.bundleIdentifier!, advertised: [], support: support) { name in
+                FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name)
+            }
+            precondition(storage.group == nil && FileManager.default.fileExists(atPath: storage.url.path))
+            window.rootViewController = LunelleLaunchNotice(storageFailed: false)
+            self.finish()
+        } else {
+            let store = LunelleHistoryStore(accountPath: NSTemporaryDirectory())
+            let history = LunelleHistoryViewController(store: store, peer: nil, russian: true, voice: { url in
+                LunelleHistoryVoiceController(url: url, russian: true)
+            })
+            store.remove(id: nil, peer: nil) { ok in
+                precondition(ok)
+                store.setEnabled(true) { ok in
+                    precondition(ok)
+                    let photo = try! Data(contentsOf: Bundle.main.url(forResource: "LunelleRoastPreview@3x", withExtension: "png")!)
+                    store.capture(afterCommit: { action in action() }) {
+                        [
+                            LunelleDeletionDraft(peer: 101, message: 3, thread: nil, chat: "Команда", author: "Анна", incoming: true,
+                                sent: 103, text: "Встречаемся в субботу?", kind: .text, allowed: [], read: nil),
+                            LunelleDeletionDraft(peer: 101, message: 2, thread: nil, chat: "Команда", author: "Дима", incoming: false,
+                                sent: 102, text: "Да, в 11 утра.", kind: .text, allowed: [], read: nil),
+                            LunelleDeletionDraft(peer: 202, message: 1, thread: nil, chat: "Дизайн", author: "Маша", incoming: true,
+                                sent: 101, text: "Новая иконка", kind: .photo, allowed: [.png], read: { photo })
+                        ]
+                    }
+                    store.entries(peer: nil) { entries in
+                        precondition(entries?.count == 3 && entries?.last?.hasMedia == true)
+                        let navigation = UINavigationController(rootViewController: history)
+                        if self.args.contains("movie") {
+                            window.rootViewController?.present(navigation, animated: true)
+                        } else {
+                            window.rootViewController = navigation
+                        }
+                        self.finish {
+                            precondition(history.tableView.numberOfRows(inSection: 1) == 3)
+                            precondition(history.tableView.visibleCells.contains { $0 is LunelleHistoryBubble })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
