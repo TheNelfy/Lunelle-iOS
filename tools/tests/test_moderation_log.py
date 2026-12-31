@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 import subprocess
+import sys
+import tempfile
 
 def run(source, swift):
     chat = source / 'submodules/TelegramUI/Components/Chat'
@@ -109,7 +111,19 @@ file.resource=SecretFileMediaResource(); check(!accept({$0.media=[file]}))
 check(!accept({$0.media=[Media()]})); check(!accept({$0.media=[Media(),Media()]}))
 print("\\(passed) synthetic Swift predicate checks passed")
 """
-    subprocess.run([swift,'-interpret','-'],input=stub+'\nenum Gate {\n'+access+'}\n'+policy+'\n'+cases, text=True, check=True)
+    program = stub+'\nenum Gate {\n'+access+'}\n'+policy+'\n'+cases
+    if sys.platform == 'darwin':
+        # The bare Swift frontend on macOS does not discover the SDK/stdlib.
+        # Use the same Xcode swiftc driver as other native fixture tests.
+        sdk = subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'], text=True).strip()
+        with tempfile.TemporaryDirectory(prefix='lunelle-moderation-') as tmp:
+            src = Path(tmp) / 'main.swift'
+            exe = Path(tmp) / 'fixture'
+            src.write_text(program)
+            subprocess.run(['xcrun','--sdk','macosx','swiftc','-sdk',sdk,str(src),'-o',str(exe)], check=True)
+            subprocess.run([str(exe)],check=True)
+    else:
+        subprocess.run([swift,'-interpret','-'],input=program,text=True,check=True)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('source', type=Path); p.add_argument('--swift-frontend')
