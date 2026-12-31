@@ -1,0 +1,90 @@
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/LunelleRegistrationMonth.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/LunelleRegistrationMonth.swift
+new file mode 100644
+index 0000000..3fa48bf
+--- /dev/null
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/LunelleRegistrationMonth.swift
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++import Foundation
++
++// Only a server-supplied calendar month. There is intentionally no input for a user ID.
++enum LunelleRegistrationMonth {
++    static func display(_ raw: String?, asOf now: Date = Date()) -> String? {
++        guard let raw, (6...7).contains(raw.utf8.count) else { return nil }
++        let parts = raw.split(separator: ".", omittingEmptySubsequences: false)
++        guard parts.count == 2, (1...2).contains(parts[0].utf8.count), parts[1].utf8.count == 4,
++              parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
++              let month = Int(parts[0]), (1...12).contains(month),
++              let year = Int(parts[1]), year >= 2013 else { return nil }
++        var calendar = Calendar(identifier: .gregorian)
++        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
++        let today = calendar.dateComponents([.year, .month], from: now)
++        guard let currentYear = today.year, let currentMonth = today.month,
++              year < currentYear || (year == currentYear && month <= currentMonth) else { return nil }
++        // Numeric on purpose: this is a month and year, not a calendar day or a local-time conversion.
++        return (month < 10 ? "0" : "") + String(month) + "." + String(year)
++    }
++}
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/LunelleRegistrationProfile.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/LunelleRegistrationProfile.swift
+new file mode 100644
+index 0000000..31df488
+--- /dev/null
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/LunelleRegistrationProfile.swift
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++import TelegramCore
++
++/// Read only the optional registration month already delivered for the native non-contact card.
++public func lunelleVisibleRegistrationMonth(
++    data: PeerInfoScreenData?, accountPeerId: EnginePeer.Id, isOpenedFromChat: Bool
++) -> String? {
++    guard isOpenedFromChat, let data, !data.isContact,
++          case let .user(user)? = data.peer, case let .user(chatUser)? = data.chatPeer,
++          user.id == chatUser.id, peerInfoCanReportUser(user, accountPeerId: accountPeerId),
++          !user.id.isReplies, !user.id.isVerificationCodes,
++          let cached = data.cachedData as? CachedUserData,
++          cached.botInfo == nil, cached.botManagerId == nil, let status = cached.peerStatusSettings,
++          status.flags.contains(.canAddContact) || status.flags.contains(.canReport) || status.flags.contains(.canBlock)
++    else { return nil }
++    return LunelleRegistrationMonth.display(status.registrationDate)
++}
+diff --git a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+index 7dcf0dc..1fdb58f 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoProfileItems.swift
+@@ -230,6 +230,13 @@ func infoItems(
+             )
+         }
+         
++        if let month = lunelleVisibleRegistrationMonth(data: data, accountPeerId: context.account.peerId, isOpenedFromChat: isOpenedFromChat) {
++            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(
++                id: "lunelle.registrationMonth", label: presentationData.strings.Chat_NonContactUser_Registration,
++                text: month, action: nil, requestLayout: { animated in interaction.requestLayout(animated) }
++            ))
++        }
++
+         if let cachedData = data.cachedData as? CachedUserData {
+             if let birthday = cachedData.birthday {
+                 let isBirthdayToday = hasBirthdayToday(birthday: birthday)
+diff --git a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+index 2ed1688..1fea5fd 100644
+--- a/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
++++ b/submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreenComponent.swift
+@@ -1360,7 +1360,16 @@ final class ProfileScreenComponent: Component {
+                 // as layers whose colours animate on the look switch (`ProfileInfoRowView.tinted`).
+                 let infoRows = ProfileScreenComponent.infoRows(content.infoRows, rowContext: snapshot.rowContext, textContext: textContext, strings: environment.strings, colors: .textSentinels)
+                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
+-                let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
++                var visibleInfoRows = infoRows.map(\.row)
++                if let month = lunelleVisibleRegistrationMonth(data: component.data, accountPeerId: component.context.account.peerId, isOpenedFromChat: component.isOpenedFromChat) {
++                    let label = environment.strings.Chat_NonContactUser_Registration
++                    visibleInfoRows.append(ProfileInfoCardView.Row(
++                        id: "lunelle.registrationMonth", label: label,
++                        value: NSAttributedString(string: month, attributes: ProfileInfoCardView.valueAttributes(color: ProfileInfoCardView.Colors.textSentinels.value)),
++                        accessibilityLabel: "\(label), \(month)"
++                    ))
++                }
++                let infoRowHeights = self.infoCardView.measure(rows: visibleInfoRows, width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
+                 let encryptionKeyImage = component.data?.encryptionKeyFingerprint.flatMap { secretChatKeyImage($0, size: CGSize(width: 24.0, height: 24.0)) }
+                 // The cards after the info card, as the stack draws them; their rows keep the info card's and the actions'
+                 // interactions.
