@@ -2,7 +2,7 @@ name: Build Lunelle native iOS v2 preview
 on:
   workflow_dispatch:
   push:
-    branches: [features/lunelle-native-v2]
+    branches: [features/lunelle-native-v2-r1]
     paths:
       - 'tools/**'
       - '.github/workflows/build.yml'
@@ -57,6 +57,7 @@ jobs:
           git -C upstream apply "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
           python3 tools/apply_unified_settings.py upstream --with-archive
           python3 tools/test_unified_settings.py upstream --with-archive
+          python3 upstream/build-system/Make/PostboxImportCheck.py upstream
           sh tools/test_unified_preferences_macos.sh
           swiftc -warnings-as-errors upstream/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift tools/tests/archive-core.swift -o "$RUNNER_TEMP/lunelle-archive-core"
           "$RUNNER_TEMP/lunelle-archive-core"
@@ -149,6 +150,7 @@ jobs:
           git -C upstream apply "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
           python3 tools/apply_unified_settings.py upstream --with-archive
           python3 tools/test_unified_settings.py upstream --with-archive
+          python3 upstream/build-system/Make/PostboxImportCheck.py upstream
           sh tools/test_unified_preferences_macos.sh
           swiftc -warnings-as-errors upstream/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift tools/tests/archive-core.swift -o "$RUNNER_TEMP/lunelle-archive-core"
           "$RUNNER_TEMP/lunelle-archive-core"
