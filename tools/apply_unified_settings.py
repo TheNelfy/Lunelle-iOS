@@ -113,6 +113,9 @@ def apply(root,with_archive=False):
     replace(p,"cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer","cloudThemes, removedThemeIndexes, animatedEmojiStickers, accountPeer")
     replace(p,", availableAppIcons: availableAppIcons, currentAppIconName: currentAppIconName, isPremium: isPremium","")
     replace(p,"public func themeSettingsController(context: AccountContext, focusOnItemTag: ThemeSettingsEntryTag? = nil) -> ViewController {","public func themeSettingsController(context: AccountContext, focusOnItemTag: ThemeSettingsEntryTag? = nil) -> ViewController {\n    if focusOnItemTag == .icon { return lunelleSettingsController(context: context) }")
+    # The appearance peerView was removed: shrink the upstream access allowlist.
+    # Never bypass or expand the pinned PostboxImportCheck.
+    replace(root/"submodules/Postbox/AllowedPostboxAccess.txt", "submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift\n", "")
     # Search itself includes a named result for Lunelle; legacy icon result
     # now opens the same screen instead of a removed item.
     p=settings/"Search/SettingsSearchableItems.swift"
