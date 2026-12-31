@@ -40,6 +40,11 @@ def test(root, archive=False):
     menu=get(settings/"LunelleSettingsController.swift")
     assert 'ItemListController(context: context, state: signal)' in menu
     assert 'lunelleShowAppearanceBackup(context: model.context' in menu
+    assert 'action: { [model] in\n                lunelleShowAppearanceBackup' in menu
+    if archive:
+        archive_ui=get(settings/"LunelleArchiveController.swift")
+        assert archive_ui.count('required init(coder: NSCoder)')==2
+        assert 'required init?(coder:' not in archive_ui
     assert 'beginNewAuth' not in menu and 'Accounts Backup' not in menu
     assert 'LunellePreferences.setFormattingToolbarEnabled(value)' in menu
     assert 'LunelleAppearance.setBadge(value)' in menu
