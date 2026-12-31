@@ -1,15 +1,15 @@
-name: Build Lunelle native iOS v2 preview
+name: Build Lunelle native iOS v3 preview
 on:
   workflow_dispatch:
   push:
-    branches: [features/lunelle-native-v2-r2]
+    branches: [features/lunelle-native-v3]
     paths:
       - 'tools/**'
       - '.github/workflows/build.yml'
 permissions:
   contents: read
 concurrency:
-  group: lunelle-ios-native-v2
+  group: lunelle-ios-native-v3
   cancel-in-progress: true
 jobs:
   ipa:
@@ -56,6 +56,15 @@ jobs:
           git -C upstream apply --check "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
           git -C upstream apply "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
           python3 tools/apply_unified_settings.py upstream --with-archive
+          git -C upstream apply --check --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-registration-month.patch"
+          git -C upstream apply --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-registration-month.patch"
+          sh tools/tests/registration/test.sh upstream
+          python3 tools/apply_lunelle_demo.py upstream --with-settings --check
+          python3 tools/apply_lunelle_demo.py upstream --with-settings
+          swiftc -warnings-as-errors tools/lunelle_demo/LunelleDemoState.swift tools/tests/demo/main.swift -o "$RUNNER_TEMP/lunelle-demo-model"
+          "$RUNNER_TEMP/lunelle-demo-model"
+          sh tools/tests/demo/typecheck_apple.sh upstream
+          python3 tools/test_v3_boundaries.py upstream
           python3 tools/test_unified_settings.py upstream --with-archive
           python3 upstream/build-system/Make/PostboxImportCheck.py upstream
           sh tools/test_unified_preferences_macos.sh
@@ -94,7 +103,7 @@ jobs:
         run: python3 tools/verify_appearance.py artifact/Lunelle-iOS-compile-only.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: Lunelle-iOS-native-v2-compile-only
+          name: Lunelle-iOS-native-v3-compile-only
           path: artifact/*.ipa
           if-no-files-found: error
           retention-days: 7
@@ -150,6 +159,15 @@ jobs:
           git -C upstream apply --check "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
           git -C upstream apply "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
           python3 tools/apply_unified_settings.py upstream --with-archive
+          git -C upstream apply --check --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-registration-month.patch"
+          git -C upstream apply --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-registration-month.patch"
+          sh tools/tests/registration/test.sh upstream
+          python3 tools/apply_lunelle_demo.py upstream --with-settings --check
+          python3 tools/apply_lunelle_demo.py upstream --with-settings
+          swiftc -warnings-as-errors tools/lunelle_demo/LunelleDemoState.swift tools/tests/demo/main.swift -o "$RUNNER_TEMP/lunelle-demo-model"
+          "$RUNNER_TEMP/lunelle-demo-model"
+          sh tools/tests/demo/typecheck_apple.sh upstream
+          python3 tools/test_v3_boundaries.py upstream
           python3 tools/test_unified_settings.py upstream --with-archive
           python3 upstream/build-system/Make/PostboxImportCheck.py upstream
           sh tools/test_unified_preferences_macos.sh
