@@ -1,25 +1,40 @@
-name: Build Lunelle native iOS v3 preview
+name: Build Lunelle distribution candidate
 on:
   workflow_dispatch:
   push:
-    branches: [features/lunelle-native-v3]
+    branches: [release/lunelle-ios]
     paths:
       - 'tools/**'
       - '.github/workflows/build.yml'
 permissions:
   contents: read
 concurrency:
-  group: lunelle-ios-native-v3
+  group: lunelle-ios-release
   cancel-in-progress: true
 jobs:
   ipa:
+    if: github.ref == 'refs/heads/release/lunelle-ios'
+    environment: lunelle-release
     # Standard hosted runner, not a charged larger machine.
     runs-on: xcode-27
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Validate owner's application parameters without printing them
+        env:
+          LUNELLE_RELEASE_API_ID: ${{ secrets.LUNELLE_RELEASE_API_ID }}
+          LUNELLE_RELEASE_API_HASH: ${{ secrets.LUNELLE_RELEASE_API_HASH }}
+        run: |
+          python3 - <<'PYCHECK'
+          import os, sys
+          sys.path.insert(0, 'tools/release')
+          from prepare_release import checked_pair
+          if not checked_pair(os.environ.get('LUNELLE_RELEASE_API_ID'), os.environ.get('LUNELLE_RELEASE_API_HASH')):
+              raise SystemExit('Missing or invalid owner API configuration; no values printed.')
+          print('Release API parameters passed format gate.')
+          PYCHECK
       - name: Verify macOS runner and exact Xcode
         run: |
           set -euo pipefail
@@ -75,146 +90,37 @@ jobs:
           else
             echo 'FFmpeg unavailable on runner; standalone media decode tests skipped here.'
           fi
-      - name: Compile unsigned arm64 IPA
+      - name: Validate and apply native distribution overlay (no secrets)
         run: |
           set -euo pipefail
-          cd upstream
-          python3 -u build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/lunelle-bazel" build --xcodeManagedCodesigning --configurationPath=build-input/lunelle-configuration.json --configuration=release_arm64 --buildNumber="$GITHUB_RUN_NUMBER" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
-          mkdir -p "$GITHUB_WORKSPACE/artifact"
-          cp bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/artifact/Lunelle-iOS-compile-only.ipa"
-      - name: Verify package identity and architecture
+          python3 tools/release/test_release.py upstream
+          python3 tools/release/prepare_release.py upstream check
+          python3 tools/release/prepare_release.py upstream apply
+          python3 upstream/build-system/Make/PostboxImportCheck.py upstream
+      - name: Inject owner's application parameters into runner-only configuration
+        env:
+          LUNELLE_RELEASE_API_ID: ${{ secrets.LUNELLE_RELEASE_API_ID }}
+          LUNELLE_RELEASE_API_HASH: ${{ secrets.LUNELLE_RELEASE_API_HASH }}
         run: |
-          python3 - <<'PY'
-          import zipfile, plistlib, pathlib, struct, hashlib
-          p=pathlib.Path('artifact/Lunelle-iOS-compile-only.ipa')
-          with zipfile.ZipFile(p) as z:
-              assert z.testzip() is None
-              names=[n for n in z.namelist() if n.startswith('Payload/') and n.endswith('.app/Info.plist') and n.count('/')==2]
-              assert len(names)==1,names
-              name=names[0]; meta=plistlib.loads(z.read(name))
-              assert meta['CFBundleIdentifier']=='app.lunelle.messenger',meta['CFBundleIdentifier']
-              assert meta['CFBundleDisplayName']=='Lunelle',meta['CFBundleDisplayName']
-              executable=z.read(name.rsplit('/',1)[0]+'/'+meta['CFBundleExecutable'])
-              assert executable[:4]==bytes.fromhex('cffaedfe')
-              assert struct.unpack_from('<I',executable,4)[0]==0x0100000c
-          print('Verified arm64 IPA:',p.stat().st_size,'bytes; SHA256',hashlib.sha256(p.read_bytes()).hexdigest())
-          PY
-      - name: Verify alternate icons and offline scene in actual IPA
-        run: python3 tools/verify_appearance.py artifact/Lunelle-iOS-compile-only.ipa
-      - uses: actions/upload-artifact@v4
+          set -eu
+          python3 tools/release/prepare_release.py upstream configure
+      - name: Compile unsigned arm64 distribution IPA (numeric progress only)
+        run: |
+          set -euo pipefail
+          python3 -u tools/release/build_redacted.py upstream "$RUNNER_TEMP/lunelle-bazel" "$GITHUB_RUN_NUMBER"
+          mkdir -p "$GITHUB_WORKSPACE/artifact"
+          cp upstream/bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/artifact/Lunelle-iOS-release.ipa"
+      - name: Verify configured distribution package and original icons
+        run: |
+          set -euo pipefail
+          python3 tools/release/verify_release.py artifact/Lunelle-iOS-release.ipa upstream/build-input/lunelle-configuration.json
+          python3 tools/verify_appearance.py artifact/Lunelle-iOS-release.ipa --non-preview
+      - name: Remove runner-only configuration
+        if: always()
+        run: rm -f upstream/build-input/lunelle-configuration.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Lunelle-iOS-native-v3-compile-only
-          path: artifact/*.ipa
+          name: Lunelle-iOS-release-unsigned
+          path: artifact/Lunelle-iOS-release.ipa
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: Lunelle-build-log
-          path: build.log
-          if-no-files-found: ignore
-          retention-days: 3
-  composer_simulator:
-    if: github.event_name == 'workflow_dispatch'
-    # Separate standard public runner so simulator tests don't block IPA delivery.
-    runs-on: xcode-27
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Verify macOS runner and exact Xcode
-        run: |
-          set -euo pipefail
-          sw_vers
-          df -h
-          sysctl hw.memsize hw.ncpu
-          # Capture complete stdout before testing, to avoid early pipe closure.
-          xcode_version="$(xcodebuild -version)"
-          if [[ "${xcode_version%%$'\n'*}" != 'Xcode 27.1' ]]; then
-            test -d /Applications/Xcode_27.1.app/Contents/Developer
-            sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
-            xcode_version="$(xcodebuild -version)"
-          fi
-          printf '%s\n' "$xcode_version"
-          [[ "${xcode_version%%$'\n'*}" == 'Xcode 27.1' ]]
-      - name: Fetch pinned upstream source
-        run: |
-          set -euo pipefail
-          git clone --depth=1 --branch release-13.5 https://github.com/TelegramMessenger/Telegram-iOS.git upstream
-          test "$(git -C upstream rev-parse HEAD)" = 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
-          git -C upstream submodule update --init --recursive --jobs 4
-      - name: Prepare Lunelle
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/lunelle-venv"
-          "$RUNNER_TEMP/lunelle-venv/bin/python" -m pip install 'Pillow==12.0.0'
-          "$RUNNER_TEMP/lunelle-venv/bin/python" tools/prepare.py upstream --public-preview
-          "$RUNNER_TEMP/lunelle-venv/bin/python" tools/prepare_features.py upstream
-          "$RUNNER_TEMP/lunelle-venv/bin/python" tools/test_appearance_sources.py upstream
-          "$RUNNER_TEMP/lunelle-venv/bin/python" tools/test_settings_backup.py upstream
-          swiftc upstream/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleInlineFormatting.swift tools/tests/formatting-core.swift -o "$RUNNER_TEMP/lunelle-format-test"
-          "$RUNNER_TEMP/lunelle-format-test"
-          sh tools/typecheck_appearance_macos.sh
-          git -C upstream apply --check "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
-          git -C upstream apply "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
-          python3 tools/apply_unified_settings.py upstream --with-archive
-          git -C upstream apply --check --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-registration-month.patch"
-          git -C upstream apply --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-registration-month.patch"
-          sh tools/tests/registration/test.sh upstream
-          python3 tools/apply_lunelle_demo.py upstream --with-settings --check
-          python3 tools/apply_lunelle_demo.py upstream --with-settings
-          swiftc -warnings-as-errors tools/lunelle_demo/LunelleDemoState.swift tools/tests/demo/main.swift -o "$RUNNER_TEMP/lunelle-demo-model"
-          "$RUNNER_TEMP/lunelle-demo-model"
-          sh tools/tests/demo/typecheck_apple.sh upstream
-          python3 tools/test_v3_boundaries.py upstream
-          python3 tools/test_unified_settings.py upstream --with-archive
-          python3 upstream/build-system/Make/PostboxImportCheck.py upstream
-          sh tools/test_unified_preferences_macos.sh
-          swiftc -warnings-as-errors upstream/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift tools/tests/archive-core.swift -o "$RUNNER_TEMP/lunelle-archive-core"
-          "$RUNNER_TEMP/lunelle-archive-core"
-          if command -v ffmpeg >/dev/null; then
-            bash tools/tests/archive-media-test.sh upstream
-          else
-            echo 'FFmpeg unavailable on runner; standalone media decode tests skipped here.'
-          fi
-      - name: Select available iPhone simulator
-        run: |
-          xcrun simctl list devices available
-          python3 tools/select_composer_simulator.py upstream
-      - name: Run four native composer tests
-        run: |
-          set -euo pipefail
-          cd upstream
-          set +e
-          python3 -u build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/lunelle-bazel" test --xcodeManagedCodesigning --configurationPath=build-input/lunelle-configuration.json --target=//Tests/ComposerHarness:ComposerHarnessTests --testFilter=HarnessLunelleFormattingToolbarTests 2>&1 | tee "$GITHUB_WORKSPACE/composer-build.log"
-          result=$?
-          set -e
-          if test -f bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log; then
-            cp bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log "$GITHUB_WORKSPACE/composer-test.log"
-          fi
-          test "$result" -eq 0
-          test -f "$GITHUB_WORKSPACE/composer-test.log"
-          python3 - <<'PY'
-          from pathlib import Path
-          text = Path('../composer-test.log').read_text()
-          methods = [
-              'testLegacySelectionFormattingClearLinkAndUndo',
-              'testLegacySpoilerMonoAndQuote',
-              'testNewlineReplacesSelectionAndRowHidesOnBlur',
-              'testNativeToolbarPreservesHeadingAndUndoStep',
-          ]
-          for method in methods:
-              assert any(method in line and 'passed' in line.lower() for line in text.splitlines()), f'No actual passing result: {method}'
-          print('Verified all four selected production composer tests executed and passed.')
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Lunelle-iOS-composer-test-logs
-          path: |
-            composer-build.log
-            composer-test.log
-          if-no-files-found: ignore
-          retention-days: 7
-
