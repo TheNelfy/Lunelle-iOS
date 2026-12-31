@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import UIKit
+import ImageIO
+import TelegramCore
+
+/// These bubbles belong to a local timeline. They have no Telegram message
+/// actions, delivery checks, reactions, or network-backed image requests.
+final class LunelleHistoryBubble: UITableViewCell {
+    private let bubble = UIView()
+    private let header = UILabel()
+    private let body = UILabel()
+    private let thumbnail = UIImageView()
+    private let media = UILabel()
+    private let mediaIcon = UIImageView()
+    private let attachment = UIStackView()
+    private let time = UILabel()
+    private let trash = UIImageView(image: UIImage(systemName: "trash"))
+    private var side: NSLayoutConstraint?
+    private var represented: UUID?
+    private static let thumbnails = DispatchQueue(label: "app.lunelle.codex.thumbnails", qos: .userInitiated)
+    private var preview: DispatchWorkItem?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.selectionStyle = .none
+        self.backgroundConfiguration = .clear()
+        self.isAccessibilityElement = true
+        self.bubble.layer.cornerRadius = 20
+        self.bubble.layer.cornerCurve = .continuous
+        self.bubble.translatesAutoresizingMaskIntoConstraints = false
+        self.contentView.addSubview(self.bubble)
+
+        self.header.font = .preferredFont(forTextStyle: .subheadline)
+        self.header.numberOfLines = 2
+        self.body.font = .preferredFont(forTextStyle: .body)
+        self.body.numberOfLines = 0
+        self.media.font = .preferredFont(forTextStyle: .subheadline)
+        self.media.numberOfLines = 0
+        self.time.font = .preferredFont(forTextStyle: .caption1)
+        self.time.numberOfLines = 2
+        self.time.textColor = .secondaryLabel
+        self.trash.tintColor = .secondaryLabel
+        self.trash.preferredSymbolConfiguration = .init(textStyle: .caption1)
+        self.trash.setContentHuggingPriority(.required, for: .horizontal)
+        self.mediaIcon.preferredSymbolConfiguration = .init(textStyle: .title3)
+        self.mediaIcon.setContentHuggingPriority(.required, for: .horizontal)
+        self.attachment.addArrangedSubview(self.mediaIcon)
+        self.attachment.addArrangedSubview(self.media)
+        self.attachment.spacing = 9
+        self.attachment.alignment = .center
+        for label in [self.time, self.media, self.header, self.body] {
+            label.adjustsFontForContentSizeCategory = true
+        }
+        self.thumbnail.layer.cornerRadius = 12
+        self.thumbnail.clipsToBounds = true
+        self.thumbnail.contentMode = .scaleAspectFill
+        self.thumbnail.backgroundColor = .tertiarySystemFill
+        let height = self.thumbnail.heightAnchor.constraint(equalToConstant: 148)
+        height.priority = .defaultHigh
+        height.isActive = true
+
+        let footer = UIStackView(arrangedSubviews: [UIView(), self.trash, self.time])
+        footer.spacing = 4
+        footer.alignment = .center
+        let stack = UIStackView(arrangedSubviews: [self.header, self.thumbnail, self.attachment, self.body, footer])
+        stack.axis = .vertical
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        self.bubble.addSubview(stack)
+        let width = self.bubble.widthAnchor.constraint(lessThanOrEqualTo: self.contentView.widthAnchor, multiplier: 0.9)
+        width.priority = .required
+        let floor = self.bubble.widthAnchor.constraint(greaterThanOrEqualToConstant: 190)
+        floor.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            self.bubble.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 5),
+            self.bubble.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -5),
+            width, floor,
+            stack.leadingAnchor.constraint(equalTo: self.bubble.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: self.bubble.trailingAnchor, constant: -14),
+            stack.topAnchor.constraint(equalTo: self.bubble.topAnchor, constant: 11),
+            stack.bottomAnchor.constraint(equalTo: self.bubble.bottomAnchor, constant: -10)
+        ])
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        self.preview?.cancel()
+        self.represented = nil
+        self.thumbnail.image = nil
+    }
+
+    func configure(_ item: LunelleDeletedMessage, url: URL?, russian: Bool, showChat: Bool) {
+        func tr(_ ru: String, _ en: String) -> String { russian ? ru : en }
+        self.represented = item.id
+        self.preview?.cancel()
+        self.side?.isActive = false
+        self.side = item.incoming
+            ? self.bubble.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor)
+            : self.bubble.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor)
+        self.side?.isActive = true
+        self.bubble.backgroundColor = item.incoming ? .secondarySystemGroupedBackground : self.tintColor.withAlphaComponent(0.13)
+        self.bubble.alpha = UIAccessibility.isDarkerSystemColorsEnabled ? 1.0 : 0.76
+        let author = item.incoming ? item.author : tr("Вы", "You")
+        let chat = item.chat.isEmpty ? tr("Чат", "Chat") : item.chat
+        var titles: [String] = []
+        if showChat { titles.append(chat) }
+        if !author.isEmpty && !titles.contains(author) { titles.append(author) }
+        self.header.text = titles.joined(separator: " · ")
+        self.header.isHidden = titles.isEmpty
+        self.header.textColor = self.tintColor
+        self.body.text = item.text
+        self.body.isHidden = item.text.isEmpty
+        self.time.text = DateFormatter.localizedString(from: item.removed, dateStyle: .short, timeStyle: .short)
+        let title: String
+        let symbol: String
+        switch item.kind {
+        case .photo: title = tr("Фото", "Photo"); symbol = "photo"
+        case .voice: title = tr("Голосовое сообщение", "Voice message"); symbol = "waveform"
+        case .video: title = tr("Видео", "Video"); symbol = "play.circle.fill"
+        case .roundVideo: title = tr("Видеосообщение", "Video message"); symbol = "video.circle"
+        case .file: title = tr("Документ", "Document"); symbol = "doc"
+        case .audio: title = tr("Аудио", "Audio"); symbol = "music.note"
+        case .text: title = ""; symbol = "text.alignleft"
+        }
+        let available = url != nil
+        let size = ByteCountFormatter.string(fromByteCount: Int64(item.bytes), countStyle: .file)
+        self.media.text = title + " · " + (available ? size : tr("нет локального файла", "no local file"))
+        self.attachment.isHidden = item.kind == .text
+        self.mediaIcon.image = UIImage(systemName: symbol)
+        self.mediaIcon.tintColor = available ? self.tintColor : .secondaryLabel
+        self.media.textColor = available ? self.tintColor : .secondaryLabel
+        self.thumbnail.image = nil
+        self.thumbnail.isHidden = true
+        self.accessibilityTraits = available ? .button : .staticText
+        self.accessibilityLabel = [self.header.text, self.body.text, self.attachment.isHidden ? nil : self.media.text,
+            tr("Удалено", "Deleted"), self.time.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        if let url, item.kind == .photo {
+            self.thumbnail.isHidden = false
+            let work = DispatchWorkItem { [weak self] in
+                let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 700]
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.represented == item.id else { return }
+                    self.thumbnail.image = UIImage(cgImage: image)
+                }
+            }
+            self.preview = work
+            Self.thumbnails.async(execute: work)
+        }
+    }
+}

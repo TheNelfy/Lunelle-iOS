@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 from account_routes import accounts
-from history_routes import history_core
+from history_routes import history_core, history_ui
 
 BASE = Path(__file__).resolve().parent
 PIN = '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
@@ -119,6 +119,7 @@ def prepare(root):
     launch(p)
     accounts(p, MENU)
     history_core(p)
+    history_ui(p, MENU)
     return p
 
 
