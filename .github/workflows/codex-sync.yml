@@ -1,0 +1,33 @@
+name: Lunelle Codex Telegram sync
+on:
+  workflow_dispatch:
+  push:
+    branches: [features/lunelle-codex]
+    paths:
+      - '.github/workflows/codex-sync.yml'
+      - 'tools/codex/history/LunelleCapture.swift'
+      - 'tools/codex/history/LunelleHistoryStore.swift'
+      - 'tools/codex/tests/LunelleDeletionTests.swift'
+      - 'tools/codex/tests/sync.py'
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex'
+    runs-on: xcode-27
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate the native Codex overlay without credentials
+        run: |
+          set -euo pipefail
+          bash tools/codex/prepare.sh
+          python3 tools/release/prepare_release.py upstream apply
+          python3 tools/codex/apply.py upstream --check
+          python3 tools/codex/apply.py upstream
+          python3 upstream/build-system/Make/PostboxImportCheck.py upstream
+          bash tools/codex/tests/test.sh upstream
+      - name: Run the complete upstream sync suite and Lunelle deletion tests
+        run: python3 tools/codex/tests/sync.py upstream
