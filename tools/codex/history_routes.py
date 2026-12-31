@@ -39,7 +39,7 @@ def history_ui(p, menu):
                 lunellePresentHistory(context: model.context)
             })
         case let .archive(title):''')
-    p.section(menu, '        entries.append(LunelleSettingsEntry(stableId: 30,', '        entries.append(LunelleSettingsEntry(stableId: 640,',
+    p.section(menu, '        entries.append(LunelleSettingsEntry(stableId: 30,', '        let missing = tr(',
               '''        entries.append(LunelleSettingsEntry(stableId: 30, section: 3, content: .header(tr("НА ЭТОМ УСТРОЙСТВЕ", "ON THIS DEVICE"))))
         entries.append(LunelleSettingsEntry(stableId: 31, section: 3, content: .history(tr("История удалений", "Deletion history"))))
         entries.append(LunelleSettingsEntry(stableId: 32, section: 3, content: .archive(tr("Сохранённые вручную", "Manually saved"))))
