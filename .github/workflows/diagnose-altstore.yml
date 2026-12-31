@@ -1,0 +1,88 @@
+name: Diagnose Lunelle AltStore startup
+on:
+  push:
+    branches: [diagnostics/altstore-startup]
+    paths: ['.github/workflows/diagnose-altstore.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lunelle-iOS-release-unsigned
+          run-id: 52967751931
+          github-token: ${{ github.token }}
+          path: input
+      - name: Verify original artifact and inspect application group
+        run: |
+          set -euo pipefail
+          echo '350b645793ca27d4d336a30959096c6501792e3dcd1ed360fae222318f776aaf  input/Lunelle-iOS-release.ipa' | shasum -a 256 -c -
+          mkdir -p work
+          ditto -x -k input/Lunelle-iOS-release.ipa work
+          python3 - <<'PY'
+          from pathlib import Path
+          import plistlib, subprocess
+          apps=list(Path("work/Payload").glob("*.app"))
+          assert len(apps)==1
+          app=apps[0]
+          info=plistlib.loads((app/"Info.plist").read_bytes())
+          assert info["CFBundleIdentifier"]=="app.lunelle.messenger" and info["CFBundleShortVersionString"]=="13.5"
+          result=subprocess.run(["codesign","-d","--entitlements",":-",str(app)],capture_output=True)
+          data={}
+          if result.stdout:
+              data=plistlib.loads(result.stdout)
+          print("Signature inspection success:",result.returncode==0)
+          groups=data.get("com.apple.security.application-groups",[])
+          print("Expected application group present:",groups==["group.app.lunelle.messenger"])
+          print("Application groups absent:",not groups)
+          print("Embedded provisioning profile present:",(app/"embedded.mobileprovision").exists())
+          print("Entitlement key names:",", ".join(sorted(data.keys())))
+          assert not (app/"embedded.mobileprovision").exists(), "Unexpected embedded profile: stop"
+          if groups and groups!=["group.app.lunelle.messenger"]:
+              raise SystemExit("Unexpected group configuration: review manually")
+          Path("work/needs-repair").write_text("yes" if not groups else "no")
+          if not groups:
+              data["com.apple.security.application-groups"]=["group.app.lunelle.messenger"]
+              (Path("work")/"repair.entitlements").write_bytes(plistlib.dumps(data))
+          PY
+      - name: Prepare equivalent re-signable package only if group was missing
+        id: repair
+        run: |
+          set -euo pipefail
+          if [ "$(cat work/needs-repair)" != yes ]; then
+            echo 'repair=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          app=$(find work/Payload -maxdepth 1 -type d -name '*.app' | head -1)
+          codesign --force --sign - --timestamp=none --entitlements work/repair.entitlements "$app" >/dev/null 2>&1
+          codesign --verify --strict "$app" >/dev/null 2>&1
+          codesign -d --entitlements :- "$app" > work/after.plist 2>/dev/null
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          assert plistlib.loads(Path("work/after.plist").read_bytes())==plistlib.loads(Path("work/repair.entitlements").read_bytes())
+          print("App Group entitlement verified; ad-hoc packaging only, requires AltStore re-signing")
+          PY
+          mkdir -p output
+          ditto -c -k --keepParent work/Payload output/Lunelle-iOS-altstore-candidate.ipa
+          python3 - <<'PY'
+          import hashlib, zipfile
+          from pathlib import Path
+          p=Path("output/Lunelle-iOS-altstore-candidate.ipa")
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              assert len([n for n in z.namelist() if n.startswith("Payload/") and n.endswith(".app/Info.plist") and n.count("/")==2])==1
+          print("Candidate IPA size:",p.stat().st_size,"SHA256:",hashlib.sha256(p.read_bytes()).hexdigest())
+          PY
+          echo 'repair=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.repair.outputs.repair == 'true'
+        with:
+          name: Lunelle-iOS-altstore-candidate
+          path: output/Lunelle-iOS-altstore-candidate.ipa
+          if-no-files-found: error
+          retention-days: 7
