@@ -106,7 +106,7 @@ private struct LunelleSettingsEntry: ItemListNodeEntry {
                 model.chooseIcon(index)
             })
         case let .backup(title):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: title, label: "", labelStyle: .text, sectionId: section, style: .blocks, disclosureStyle: .arrow, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: title, label: "", labelStyle: .text, sectionId: section, style: .blocks, disclosureStyle: .arrow, action: { [model] in
                 lunelleShowAppearanceBackup(context: model.context, present: { [weak model] controller in model?.present?(controller) })
             })
         // ARCHIVE_ACTION_INSERT
