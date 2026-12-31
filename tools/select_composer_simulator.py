@@ -7,27 +7,52 @@ import subprocess
 from pathlib import Path
 
 
-def select(data, runtimes, device_types):
-    runtime_versions = {r['identifier']: r['version'] for r in runtimes['runtimes'] if r.get('isAvailable', False) and r['identifier'].startswith('com.apple.CoreSimulator.SimRuntime.iOS-')}
+def select(data, runtimes, device_types, sdk_version, sdk_matches):
+    # The pinned rules_apple simulator_creator.py selects the SDK-mapped
+    # runtime on its first matching iteration, even if a different OS was
+    # requested. Choose that exact runtime, not the newest available device.
+    available = [r for r in runtimes['runtimes'] if r.get('isAvailable', False)
+                 and r.get('platform') == 'iOS']
+    match = sdk_matches.get(f'iphoneos{sdk_version}', {}).get('chosenRuntimeBuild')
+    if not match:
+        raise RuntimeError(f'No simctl runtime mapping for iPhoneOS SDK {sdk_version}')
+    runtime = next((r for r in available if r.get('buildversion') == match), None)
+    if runtime is None:
+        runtime = next((r for r in available if r['version'] == sdk_version
+                        or r['version'].startswith(sdk_version + '.')), None)
+    if runtime is None:
+        raise RuntimeError(f'No available SDK-compatible iOS runtime for {sdk_version}')
+    version = runtime['version']
+    if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', version):
+        raise RuntimeError(f'Unexpected runtime version {version}')
     names = {d['identifier']: d['name'] for d in device_types['devicetypes']}
     choices = set()
-    for runtime, devices in data['devices'].items():
-        if runtime not in runtime_versions:
-            continue
-        version = runtime_versions[runtime]
-        if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', version):
-            continue
-        for device in devices:
-            name = names.get(device.get('deviceTypeIdentifier'), device.get('name', ''))
-            if device.get('isAvailable', False) and re.fullmatch(r'iPhone [A-Za-z0-9 ()-]+', name):
-                choices.add((name, version))
+    for device in data['devices'].get(runtime['identifier'], []):
+        name = names.get(device.get('deviceTypeIdentifier'), device.get('name', ''))
+        if device.get('isAvailable', False) and re.fullmatch(r'iPhone [A-Za-z0-9 ()-]+', name):
+            choices.add(name)
     if not choices:
-        raise RuntimeError('No available iPhone iOS simulator on this runner')
-    return max(choices, key=lambda c: (c == ('iPhone 17', '26.5'), tuple(map(int, c[1].split('.'))), c[0] == 'iPhone 17', c[0]))
+        raise RuntimeError(f'No available iPhone device for {runtime["identifier"]}')
+    return sorted(choices, key=lambda n: (n != 'iPhone 17', 'Duo' in n, 'Max' in n, n)), version, runtime['identifier']
 
 
 def query(kind):
     return json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', kind, '-j'], text=True))
+
+
+def probe_and_choose(names, version, runtime):
+    # Try the exact simctl creation command before the expensive Bazel compile.
+    # Delete only the newly created probe (never an existing simulator).
+    for name in names:
+        try:
+            probe_id = subprocess.check_output(['xcrun', 'simctl', 'create',
+                                                 f'LUNELLE_PROBE_{name}_{version}',
+                                                 name, runtime], text=True).strip()
+        except subprocess.CalledProcessError:
+            continue
+        subprocess.check_call(['xcrun', 'simctl', 'delete', probe_id])
+        return name, version
+    raise RuntimeError(f'No compatible iPhone simulator could be created for {runtime}')
 
 
 def apply(root, name, version):
@@ -53,4 +78,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('source', type=Path)
     args = p.parse_args()
-    apply(args.source, *select(query('devices'), query('runtimes'), query('devicetypes')))
+    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'], text=True).strip()
+    matches = json.loads(subprocess.check_output(['xcrun', 'simctl', 'runtime', 'match', 'list', '-j'], text=True))
+    choices = select(query('devices'), query('runtimes'), query('devicetypes'), sdk, matches)
+    apply(args.source, *probe_and_choose(*choices))
