@@ -27,6 +27,13 @@ def test(root, archive=False):
     for name in ['.themes(', '.chatTheme(', '.wallpaper(', '.nameColor(', '.autoNight(', '.textSize(', '.bubbleSettings(', '.powerSaving)', '.stickersAndEmoji)', '.otherHeader(', '.showNextMediaOnTap(']:
         assert 'entries.append('+name in appearance,name
     assert 'if focusOnItemTag == .icon { return lunelleSettingsController(context: context) }' in appearance
+    assert '.postbox' not in appearance
+    assert 'submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift' not in get(sub/"Postbox/AllowedPostboxAccess.txt").splitlines()
+    if archive:
+        menu_source=get(sub/"TelegramUI/Sources/ChatInterfaceStateContextMenus.swift")
+        assert 'import Postbox' not in menu_source and '.postbox' not in menu_source
+        assert 'context.engine.resources.completedResourceStoragePath(id: EngineMediaResource(resource).id)' in menu_source
+        assert 'currentReader.contentSize <= Int64(LunelleArchiveStore.maxMediaBytes)' in menu_source
     search=get(settings/"Search/SettingsSearchableItems.swift")
     assert search.count('id: "lunelle/settings"')==1 and search.count('id: "appearance/app-icon"')==1
     assert search.count('present(.push, lunelleSettingsController(context: context))')==2
