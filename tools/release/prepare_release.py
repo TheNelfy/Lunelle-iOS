@@ -12,7 +12,7 @@ LOG = 'submodules/TelegramCore/Sources/Utils/Log.swift'
 CONFIG = 'build-input/lunelle-configuration.json'
 HASHES = {
     MAIN: 'a91fd49f87bd9c0e892bc7dd9cb8795b0bc9faa45cf187dae99313eac6a18db6',
-    BUILD: 'b1170316f1ca12ab18a69b3a34b0375a364726bec33ecff7375d8dabe149a993',
+    BUILD: '92814e7a70257020af7a9df91209bd760d5b521014e0ce110c446f803b3f1ee1',
     APP: '295d1fa0ecbf9842031966a5dcead53252be1b24d1a9c3c802ff5444be38a364',
     ICON: '28b28c5bcf59a2916244e515d022c86124ed6c8e79b8adb4faeca33788031b67',
     LOG: 'e9178355bb3c7bfff0053de5695a58f410c0e42526514a3ab6d949b38c77f471',
@@ -31,7 +31,7 @@ def checked_pair(api_id, api_hash):
 
 def config_placeholder(source):
     c = json.loads((source/CONFIG).read_text())
-    if str(c['api_id']) != '0' or c['api_hash'] != '0'*32 or c['bundle_id'] != 'app.lunelle.messenger' or c['enable_icloud'] is not False:
+    if str(c['api_id']) != '0' or c['api_hash'] != '0'*32 or c['bundle_id'] != 'app.lunelle.codex' or c['enable_icloud'] is not False or c.get('app_specific_url_scheme') != 'lunellecodex':
         raise ValueError('Expected reviewed placeholder configuration')
     if 'build --//Telegram:disableExtensions' not in (source/'.bazelrc').read_text():
         raise ValueError('Expected main-app-only variant')
@@ -114,7 +114,7 @@ def main():
         raise SystemExit('Unexpected pinned upstream')
     if a.mode == 'configure':
         try:
-            configure(source, os.environ.get('LUNELLE_RELEASE_API_ID'), os.environ.get('LUNELLE_RELEASE_API_HASH'))
+            configure(source, os.environ.get('LUNELLE_CODEX_API_ID'), os.environ.get('LUNELLE_CODEX_API_HASH'))
         except (ValueError, KeyError, OSError, json.JSONDecodeError):
             raise SystemExit('Release configuration rejected; check own environment secrets and approved source. No values printed.') from None
         print('Release configuration ready, values not printed.')

@@ -8,7 +8,7 @@ import AccountContext
 import AlertComponent
 
 public func lunelleSettingsTitle(_ strings: PresentationStrings) -> String {
-    return strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Настройки Lunelle" : "Lunelle Settings"
+    return "Lunelle Codex"
 }
 
 private struct LunelleLocalSettings: Equatable {
@@ -127,7 +127,7 @@ public func lunelleSettingsController(context: AccountContext) -> ViewController
         var entries = [
             LunelleSettingsEntry(stableId: 0, section: 0, content: .header(tr("СООБЩЕНИЯ", "MESSAGES"))),
             LunelleSettingsEntry(stableId: 1, section: 0, content: .toolbar(tr("Панель форматирования", "Formatting toolbar"), local.toolbar)),
-            LunelleSettingsEntry(stableId: 2, section: 0, content: .footer(tr("Восемь действий над полем ввода: новая строка, цитата, очистка, спойлер, жирный, курсив, моноширинный и ссылка.", "Eight actions above the composer: new line, quote, clear, spoiler, bold, italic, monospace and link."))),
+            LunelleSettingsEntry(stableId: 2, section: 0, content: .footer(tr("Выделите текст и выберите стиль над клавиатурой. Проведите по панели, чтобы увидеть все действия.", "Select text and choose a style above the keyboard. Swipe the toolbar to see all actions."))),
             LunelleSettingsEntry(stableId: 10, section: 1, content: .header(tr("ОФОРМЛЕНИЕ", "APPEARANCE"))),
             LunelleSettingsEntry(stableId: 11, section: 1, content: .badge(tr("Плашка Lunelle", "Lunelle badge"), local.badge)),
             LunelleSettingsEntry(stableId: 12, section: 1, content: .footer(tr("Плашка заменяет обычный заголовок чатов, только когда ей хватает места. Системная строка не меняется.", "Replaces the normal Chats title only when there is space. The system status bar is unchanged."))),

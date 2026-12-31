@@ -9,7 +9,7 @@ def test(root, tool, preview):
     verify_art(root)
     app=root/'Telegram/Telegram-iOS'
     bundle="Payload/Telegram.app/"
-    template={"CFBundleIdentifier":"app.lunelle.messenger","CFBundleIcons":{"CFBundlePrimaryIcon":{"CFBundleIconName":"Telegram"}},"CFBundleIcons~ipad":{"CFBundlePrimaryIcon":{"CFBundleIconName":"Telegram"}},"UIApplicationSceneManifest":{"UISceneConfigurations":{"UIWindowSceneSessionRoleApplication":[{"UISceneDelegateClassName":"LunelleOfflineSceneDelegate" if preview else "SceneDelegate"}]}}}
+    template={"CFBundleIdentifier":"app.lunelle.codex","CFBundleIcons":{"CFBundlePrimaryIcon":{"CFBundleIconName":"Telegram"}},"CFBundleIcons~ipad":{"CFBundlePrimaryIcon":{"CFBundleIconName":"Telegram"}},"UIApplicationSceneManifest":{"UISceneConfigurations":{"UIWindowSceneSessionRoleApplication":[{"UISceneDelegateClassName":"LunelleOfflineSceneDelegate" if preview else "SceneDelegate"}]}}}
     with tempfile.TemporaryDirectory() as tmp:
         tmp=pathlib.Path(tmp)
         inp=tmp/'input.plist';outp=tmp/'out.plist';inp.write_bytes(plistlib.dumps(template))

@@ -65,7 +65,7 @@ def apply(root,with_archive=False):
     a='                    cardRows.append(disclosure("appearance", icon: PresentationResourcesSettings.appearance, title: strings.Settings_Appearance, destination: .appearance))'
     replace(p,a,a+'''
                 case .lunelle:
-                    let title = strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Настройки Lunelle" : "Lunelle Settings"
+                    let title = "Lunelle Codex"
                     cardRows.append(disclosure("lunelle", icon: PresentationResourcesSettings.appearance, title: title, destination: .lunelle))''')
     replace(old/"PeerInfoScreen.swift","    case appearance\n","    case appearance\n    case lunelle\n")
     replace(old/"PeerInfoScreenSettingsActions.swift","        case .appearance:\n            push(themeSettingsController(context: self.context))","        case .appearance:\n            push(themeSettingsController(context: self.context))\n        case .lunelle:\n            push(lunelleSettingsController(context: self.context))")
@@ -73,7 +73,7 @@ def apply(root,with_archive=False):
         interaction.openSettings(.appearance)
     }))'''
     replace(old/"PeerInfoSettingsItems.swift",a,a+'''
-    let lunelleTitle = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru") ? "Настройки Lunelle" : "Lunelle Settings"
+    let lunelleTitle = "Lunelle Codex"
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 8202, text: lunelleTitle, icon: PresentationResourcesSettings.appearance, action: {
         interaction.openSettings(.lunelle)
     }))''')

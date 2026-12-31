@@ -1,0 +1,41 @@
+name: Lunelle Codex native tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [features/lunelle-codex]
+    paths:
+      - '.github/workflows/codex-tests.yml'
+      - 'tools/patches/lunelle-formatting.patch'
+      - 'tools/select_composer_simulator.py'
+permissions:
+  contents: read
+jobs:
+  composer:
+    if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex'
+    runs-on: xcode-27
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare and test on Xcode 27.1 without credentials
+        run: bash tools/codex/prepare.sh
+      - name: Test the mounted production composer using an available iPhone simulator
+        run: |
+          set -euo pipefail
+          python3 tools/select_composer_simulator.py upstream
+          cd upstream
+          python3 -u build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/lunelle-tests" test \
+            --xcodeManagedCodesigning --configurationPath=build-input/lunelle-configuration.json \
+            --target=//Tests/ComposerHarness:ComposerHarnessTests --testFilter=HarnessLunelleFormattingToolbarTests
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          suite = Path('Tests/ComposerHarness/Tests/HarnessLunelleFormattingToolbarTests.swift').read_text()
+          methods = re.findall(r'func (test\w+)\(', suite)
+          results = Path('bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log').read_text().splitlines()
+          assert len(methods) >= 5
+          for method in methods:
+              assert any(method in line and 'passed' in line.lower() for line in results), method
+              print('PASS', method)
+          PY

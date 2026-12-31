@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import subprocess
+import sys
 
 def run(source, swift):
     chat = source / 'submodules/TelegramUI/Components/Chat'
@@ -109,7 +110,10 @@ file.resource=SecretFileMediaResource(); check(!accept({$0.media=[file]}))
 check(!accept({$0.media=[Media()]})); check(!accept({$0.media=[Media(),Media()]}))
 print("\\(passed) synthetic Swift predicate checks passed")
 """
-    subprocess.run([swift,'-interpret','-'],input=stub+'\nenum Gate {\n'+access+'}\n'+policy+'\n'+cases, text=True, check=True)
+    compiler = [swift]
+    if sys.platform == "darwin":
+        compiler.extend(["-sdk", subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()])
+    subprocess.run([*compiler, '-interpret', '-'],input=stub+'\nenum Gate {\n'+access+'}\n'+policy+'\n'+cases, text=True, check=True)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('source', type=Path); p.add_argument('--swift-frontend')

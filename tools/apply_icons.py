@@ -55,7 +55,7 @@ def apply(root):
     if subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()!=PIN:
         raise RuntimeError("Unexpected upstream revision")
     build=root/"Telegram/BUILD"
-    if '<string>Lunelle</string>' not in read(build):
+    if '<string>Lunelle Codex</string>' not in read(build):
         raise RuntimeError("Run tools/prepare.py first")
     ui=root/"submodules/TelegramUI/Sources"
     themes=root/"submodules/SettingsUI/Sources/Themes"

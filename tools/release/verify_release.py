@@ -14,7 +14,7 @@ def verify(ipa, config):
         if len(roots)!=1: raise ValueError('Expected one main package')
         root=roots[0].rsplit('/',1)[0]+'/'
         m=plistlib.loads(z.read(roots[0]))
-        if (m.get('CFBundleDisplayName'),m.get('CFBundleIdentifier'),m.get('CFBundleShortVersionString')) != ('Lunelle','app.lunelle.messenger','13.5'):
+        if (m.get('CFBundleDisplayName'),m.get('CFBundleIdentifier'),m.get('CFBundleShortVersionString')) != ('Lunelle Codex','app.lunelle.codex','13.5'):
             raise ValueError('Package metadata mismatch')
         scenes=m['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication']
         if not any(s.get('UISceneDelegateClassName')=='SceneDelegate' for s in scenes):

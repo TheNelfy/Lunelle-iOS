@@ -33,7 +33,7 @@ def select(data, runtimes, device_types, sdk_version, sdk_matches):
             choices.add(name)
     if not choices:
         raise RuntimeError(f'No available iPhone device for {runtime["identifier"]}')
-    return sorted(choices, key=lambda n: (n != 'iPhone 17', 'Duo' in n, 'Max' in n, n)), version, runtime['identifier']
+    return sorted(choices, key=lambda n: (n != 'iPhone 15', n != 'iPhone 17', 'Duo' in n, 'Max' in n, n)), version, runtime['identifier']
 
 
 def query(kind):

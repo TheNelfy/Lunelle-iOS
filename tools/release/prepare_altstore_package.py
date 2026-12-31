@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-BUNDLE = 'app.lunelle.messenger'
+BUNDLE = 'app.lunelle.codex'
 APP_GROUP = 'group.' + BUNDLE
 ENTITLEMENT = 'com.apple.security.application-groups'
 

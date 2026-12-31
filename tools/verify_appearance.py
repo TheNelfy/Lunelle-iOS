@@ -24,7 +24,7 @@ def png_dimensions(data):
     raise ValueError("PNG missing IHDR")
 
 def check(metadata, appread, preview=True):
-    require(metadata["CFBundleIdentifier"]=="app.lunelle.messenger","Wrong bundle")
+    require(metadata["CFBundleIdentifier"]=="app.lunelle.codex","Wrong bundle")
     for device in ("CFBundleIcons","CFBundleIcons~ipad"):
         d=metadata[device]
         require(bool(d.get("CFBundlePrimaryIcon")), f"Missing primary: {device}")

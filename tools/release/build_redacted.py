@@ -22,7 +22,7 @@ def run(source, bazel_root, build_number):
                '--configurationPath=build-input/lunelle-configuration.json',
                '--configuration=release_arm64','--buildNumber='+build_number]
     env = os.environ.copy()
-    for name in ('LUNELLE_RELEASE_API_ID','LUNELLE_RELEASE_API_HASH','LUNELLE_API_ID','LUNELLE_API_HASH'):
+    for name in ('LUNELLE_CODEX_API_ID','LUNELLE_CODEX_API_HASH','LUNELLE_API_ID','LUNELLE_API_HASH'):
         env.pop(name,None)
     last = None
     with subprocess.Popen(command, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env) as proc:

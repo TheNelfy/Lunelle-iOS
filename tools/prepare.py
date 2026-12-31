@@ -2,15 +2,13 @@
 """Prepare the pinned official Telegram-iOS checkout for a Lunelle build."""
 import argparse
 import json
-import os
-import re
 import subprocess
 from pathlib import Path
 from PIL import Image
 from appearance.icon_art import master, save_icon, write_primary_composer
 
 UPSTREAM = "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
-BUNDLE = "app.lunelle.messenger"
+BUNDLE = "app.lunelle.codex"
 
 def replace_exact(path, old, new, count=1):
     with path.open(encoding="utf-8", newline="") as f:
@@ -29,11 +27,13 @@ def prepare(root, public):
         raise RuntimeError("Unexpected source revision")
     app = root/"Telegram"/"Telegram-iOS"
     build = root/"Telegram"/"BUILD"
-    replace_exact(build, "<key>CFBundleDisplayName</key>\n    <string>Telegram</string>", "<key>CFBundleDisplayName</key>\n    <string>Lunelle</string>", 2)
-    replace_exact(build, "<key>CFBundleName</key>\n    <string>Telegram</string>", "<key>CFBundleName</key>\n    <string>Lunelle</string>", 7)
+    replace_exact(build, "<key>CFBundleDisplayName</key>\n    <string>Telegram</string>", "<key>CFBundleDisplayName</key>\n    <string>Lunelle Codex</string>", 2)
+    replace_exact(build, "<key>CFBundleName</key>\n    <string>Telegram</string>", "<key>CFBundleName</key>\n    <string>Lunelle Codex</string>", 7)
+    # Keep Telegram deep links and register our own return URL separately.
+    replace_exact(build, "<string>telegram</string>\n            </array>", "<string>lunellecodex</string>\n            </array>")
     theme = root/"submodules/TelegramPresentationData/Sources"
-    replace_exact(theme/"DefaultDayPresentationTheme.swift", "public let defaultDayAccentColor = UIColor(rgb: 0x0088ff)", "public let defaultDayAccentColor = UIColor(rgb: 0x956047)")
-    replace_exact(theme/"DefaultDarkTintedPresentationTheme.swift", "private let defaultDarkTintedAccentColor = UIColor(rgb: 0x2ea6ff)", "private let defaultDarkTintedAccentColor = UIColor(rgb: 0xe69a73)")
+    replace_exact(theme/"DefaultDayPresentationTheme.swift", "public let defaultDayAccentColor = UIColor(rgb: 0x0088ff)", "public let defaultDayAccentColor = UIColor(rgb: 0x6656E8)")
+    replace_exact(theme/"DefaultDarkTintedPresentationTheme.swift", "private let defaultDarkTintedAccentColor = UIColor(rgb: 0x2ea6ff)", "private let defaultDarkTintedAccentColor = UIColor(rgb: 0xA69BFF)")
     # Render the very same reference-matched master used by appearance previews.
     write_primary_composer(app/"Telegram.icon")
     for directory in [app/"AppIcons.xcassets",app/"DefaultAppIcon.xcassets",*app.glob("*.alticon")]:
@@ -45,20 +45,14 @@ def prepare(root, public):
             # Preserve each asset's exact dimensions and filename, including alternates.
             design = "Ink" if "Black" in str(path) else "Roast"
             save_icon(master(design).resize(size,Image.Resampling.LANCZOS),path)
-    # Public CI is intentionally offline-credential-only. A real client must
-    # use independently obtained Telegram API credentials, never an upstream ID.
-    api_id = os.environ.get("LUNELLE_API_ID","")
-    api_hash = os.environ.get("LUNELLE_API_HASH","")
-    if public:
-        if api_id or api_hash:
-            raise RuntimeError("Real credentials must NEVER be used in public CI")
-        api_id,api_hash="0","0"*32
-    elif not (api_id.isdigit() and 0<int(api_id)<2**31 and re.fullmatch(r"[0-9a-fA-F]{32}", api_hash)):
-        raise RuntimeError("Set your own LUNELLE_API_ID and LUNELLE_API_HASH locally")
+    # Only the environment-protected job can replace this inert input.
+    if not public:
+        raise RuntimeError("Use --public-preview for preparation, then configure in the Codex environment")
+    api_id, api_hash = "0", "0" * 32
     config = json.loads((root/"build-system/template_minimal_development_configuration.json").read_text())
     config.update(bundle_id=BUNDLE, api_id=api_id, api_hash=api_hash,
                   team_id="0000000000", is_internal_build="false",
-                  is_appstore_build="false", app_specific_url_scheme="lunelle")
+                  is_appstore_build="false", app_specific_url_scheme="lunellecodex")
     out = root/"build-input"
     out.mkdir(exist_ok=True)
     (out/"lunelle-configuration.json").write_text(json.dumps(config,indent=2)+"\n")
