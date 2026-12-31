@@ -1,15 +1,15 @@
-name: Build Lunelle native iOS preview
+name: Build Lunelle native iOS v2 preview
 on:
   workflow_dispatch:
   push:
-    branches: [features/lunelle-native-v1]
+    branches: [features/lunelle-native-v2]
     paths:
       - 'tools/**'
       - '.github/workflows/build.yml'
 permissions:
   contents: read
 concurrency:
-  group: lunelle-ios-native-v1
+  group: lunelle-ios-native-v2
   cancel-in-progress: true
 jobs:
   ipa:
@@ -53,6 +53,18 @@ jobs:
           swiftc upstream/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleInlineFormatting.swift tools/tests/formatting-core.swift -o "$RUNNER_TEMP/lunelle-format-test"
           "$RUNNER_TEMP/lunelle-format-test"
           sh tools/typecheck_appearance_macos.sh
+          git -C upstream apply --check "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
+          git -C upstream apply "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
+          python3 tools/apply_unified_settings.py upstream --with-archive
+          python3 tools/test_unified_settings.py upstream --with-archive
+          sh tools/test_unified_preferences_macos.sh
+          swiftc -warnings-as-errors upstream/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift tools/tests/archive-core.swift -o "$RUNNER_TEMP/lunelle-archive-core"
+          "$RUNNER_TEMP/lunelle-archive-core"
+          if command -v ffmpeg >/dev/null; then
+            bash tools/tests/archive-media-test.sh upstream
+          else
+            echo 'FFmpeg unavailable on runner; standalone media decode tests skipped here.'
+          fi
       - name: Compile unsigned arm64 IPA
         run: |
           set -euo pipefail
@@ -81,7 +93,7 @@ jobs:
         run: python3 tools/verify_appearance.py artifact/Lunelle-iOS-compile-only.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: Lunelle-iOS-native-v1-compile-only
+          name: Lunelle-iOS-native-v2-compile-only
           path: artifact/*.ipa
           if-no-files-found: error
           retention-days: 7
@@ -133,6 +145,18 @@ jobs:
           swiftc upstream/submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleInlineFormatting.swift tools/tests/formatting-core.swift -o "$RUNNER_TEMP/lunelle-format-test"
           "$RUNNER_TEMP/lunelle-format-test"
           sh tools/typecheck_appearance_macos.sh
+          git -C upstream apply --check "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
+          git -C upstream apply "$GITHUB_WORKSPACE/tools/patches/lunelle-local-archive.patch"
+          python3 tools/apply_unified_settings.py upstream --with-archive
+          python3 tools/test_unified_settings.py upstream --with-archive
+          sh tools/test_unified_preferences_macos.sh
+          swiftc -warnings-as-errors upstream/submodules/SettingsUI/Sources/LunelleArchiveStorage.swift tools/tests/archive-core.swift -o "$RUNNER_TEMP/lunelle-archive-core"
+          "$RUNNER_TEMP/lunelle-archive-core"
+          if command -v ffmpeg >/dev/null; then
+            bash tools/tests/archive-media-test.sh upstream
+          else
+            echo 'FFmpeg unavailable on runner; standalone media decode tests skipped here.'
+          fi
       - name: Select available iPhone simulator
         run: |
           xcrun simctl list devices available
@@ -141,9 +165,15 @@ jobs:
         run: |
           set -euo pipefail
           cd upstream
+          set +e
           python3 -u build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/lunelle-bazel" test --xcodeManagedCodesigning --configurationPath=build-input/lunelle-configuration.json --target=//Tests/ComposerHarness:ComposerHarnessTests --testFilter=HarnessLunelleFormattingToolbarTests 2>&1 | tee "$GITHUB_WORKSPACE/composer-build.log"
-          test -f bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log
-          cp bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log "$GITHUB_WORKSPACE/composer-test.log"
+          result=$?
+          set -e
+          if test -f bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log; then
+            cp bazel-testlogs/Tests/ComposerHarness/ComposerHarnessTests/test.log "$GITHUB_WORKSPACE/composer-test.log"
+          fi
+          test "$result" -eq 0
+          test -f "$GITHUB_WORKSPACE/composer-test.log"
           python3 - <<'PY'
           from pathlib import Path
           text = Path('../composer-test.log').read_text()
@@ -166,3 +196,4 @@ jobs:
             composer-test.log
           if-no-files-found: ignore
           retention-days: 7
+
