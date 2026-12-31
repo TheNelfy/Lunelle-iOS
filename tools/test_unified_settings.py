@@ -34,6 +34,7 @@ def test(root, archive=False):
         assert 'import Postbox' not in menu_source and '.postbox' not in menu_source
         assert 'context.engine.resources.completedResourceStoragePath(id: EngineMediaResource(resource).id)' in menu_source
         assert 'currentReader.contentSize <= Int64(LunelleArchiveStore.maxMediaBytes)' in menu_source
+        assert 'let peer = message.peers[message.id.peerId], !isServicePeer(peer),' in menu_source
     search=get(settings/"Search/SettingsSearchableItems.swift")
     assert search.count('id: "lunelle/settings"')==1 and search.count('id: "appearance/app-icon"')==1
     assert search.count('present(.push, lunelleSettingsController(context: context))')==2
