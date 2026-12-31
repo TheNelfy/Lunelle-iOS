@@ -441,16 +441,10 @@ index 0000000..c44146c
 +    }
 +}
 diff --git a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
-index 43adb0d..b1f5e4b 100644
+index 43adb0d..10e8651 100644
 --- a/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
 +++ b/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift
-@@ -1,4 +1,5 @@
- import Foundation
-+import Postbox
- import UIKit
- import TelegramCore
- import AsyncDisplayKit
-@@ -1538,6 +1539,100 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
+@@ -1538,6 +1538,100 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
              }
          }
          
@@ -489,23 +483,23 @@ index 43adb0d..b1f5e4b 100644
 +                                    }
 +                                    // Capture a cache-only file reader now, while the message still exists.
 +                                    // No caller ever requests/retries downloading a missing resource.
-+                                    var reader: MediaBoxFileReader?
++                                    var readCopy: (() -> Data?)?
 +                                    if let resource = payload.resource {
-+                                        guard let path = context.account.postbox.mediaBox.completedResourceStoragePath(resource),
-+                                              let currentReader = MediaBoxContent.reader(path: path), currentReader.contentSize > 0,
++                                        guard let path = context.engine.resources.completedResourceStoragePath(id: EngineMediaResource(resource).id),
++                                              let currentReader = EngineMediaResource.ResourceData(path: path, availableSize: resource.size ?? 0, isComplete: true).reader(), currentReader.contentSize > 0,
 +                                              currentReader.contentSize <= Int64(LunelleArchiveStore.maxMediaBytes),
 +                                              resource.size.map({ $0 == 0 || $0 == currentReader.contentSize }) ?? true else {
 +                                            lunelleArchiveShowResult(context: context, controllerInteraction: controllerInteraction, russian: ru, error: LunelleArchiveError.unavailable)
 +                                            return
 +                                        }
-+                                        reader = currentReader
++                                        readCopy = { currentReader.readAll().flatMap { $0.count == Int(currentReader.contentSize) ? $0 : nil } }
 +                                    }
 +                                    let accountPath = context.account.basePath
-+                                    let snapshotReader = reader
++                                    let snapshotReader = readCopy
 +                                    Queue.concurrentDefaultQueue().async {
-+                                        let bytes = snapshotReader?.readAll()
++                                        let bytes = snapshotReader?()
 +                                        Queue.mainQueue().async {
-+                                            if let snapshotReader, bytes?.count != Int(snapshotReader.contentSize) {
++                                            if snapshotReader != nil, bytes == nil {
 +                                                lunelleArchiveShowResult(context: context, controllerInteraction: controllerInteraction, russian: ru, error: LunelleArchiveError.unavailable)
 +                                                return
 +                                            }
@@ -551,7 +545,7 @@ index 43adb0d..b1f5e4b 100644
          if resourceAvailable, !message.containsSecretMedia && !isCopyProtected {
              var mediaReference: AnyMediaReference?
              var isVideo = false
-@@ -4199,3 +4294,75 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
+@@ -4199,3 +4293,75 @@ private final class ChatRateTranscriptionContextItemNode: ASDisplayNode, Context
          return self
      }
  }
