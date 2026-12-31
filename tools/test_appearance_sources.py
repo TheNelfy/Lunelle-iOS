@@ -3,8 +3,10 @@
 import argparse, hashlib, json, pathlib, plistlib, subprocess, sys, tempfile, zipfile
 from PIL import Image
 from verify_appearance import IDS, DESIGNS, SIZES, verify
+from test_icon_art import verify as verify_art
 
 def test(root, tool, preview):
+    verify_art(root)
     app=root/'Telegram/Telegram-iOS'
     bundle="Payload/Telegram.app/"
     template={"CFBundleIdentifier":"app.lunelle.messenger","CFBundleIcons":{"CFBundlePrimaryIcon":{"CFBundleIconName":"Telegram"}},"CFBundleIcons~ipad":{"CFBundlePrimaryIcon":{"CFBundleIconName":"Telegram"}},"UIApplicationSceneManifest":{"UISceneConfigurations":{"UIWindowSceneSessionRoleApplication":[{"UISceneDelegateClassName":"LunelleOfflineSceneDelegate" if preview else "SceneDelegate"}]}}}

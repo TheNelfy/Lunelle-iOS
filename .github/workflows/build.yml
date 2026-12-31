@@ -80,6 +80,23 @@ jobs:
           "$RUNNER_TEMP/lunelle-demo-model"
           sh tools/tests/demo/typecheck_apple.sh upstream
           python3 tools/test_v3_boundaries.py upstream
+          python3 tools/apply_native_assets.py upstream --check
+          python3 tools/apply_native_assets.py upstream
+          python3 tools/tests/native_assets/test_ui.py upstream
+          sh tools/tests/native_assets/test.sh
+          python3 tools/accounts/apply.py upstream --check
+          python3 tools/accounts/apply.py upstream
+          python3 tools/accounts/test.py upstream
+          swiftc -warnings-as-errors tools/accounts/LunelleAccountChoices.swift tools/accounts/tests.swift -o "$RUNNER_TEMP/lunelle-account-tests"
+          "$RUNNER_TEMP/lunelle-account-tests"
+          git -C upstream apply --check --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-moderation-log.patch"
+          git -C upstream apply --whitespace=error-all "$GITHUB_WORKSPACE/tools/patches/lunelle-moderation-log.patch"
+          python3 tools/tests/test_moderation_log.py upstream --swift-frontend "$(xcrun -f swift-frontend)"
+          python3 tools/peer_metadata/apply.py upstream --check
+          python3 tools/peer_metadata/apply.py upstream
+          python3 tools/peer_metadata/test.py upstream
+          swiftc -warnings-as-errors tools/peer_metadata/LunelleMetadataCore.swift tools/peer_metadata/tests.swift -o "$RUNNER_TEMP/lunelle-metadata-tests"
+          "$RUNNER_TEMP/lunelle-metadata-tests"
           python3 tools/test_unified_settings.py upstream --with-archive
           python3 upstream/build-system/Make/PostboxImportCheck.py upstream
           sh tools/test_unified_preferences_macos.sh
@@ -109,7 +126,8 @@ jobs:
           set -euo pipefail
           python3 -u tools/release/build_redacted.py upstream "$RUNNER_TEMP/lunelle-bazel" "$GITHUB_RUN_NUMBER"
           mkdir -p "$GITHUB_WORKSPACE/artifact"
-          cp upstream/bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/artifact/Lunelle-iOS-release.ipa"
+          python3 tools/release/test_altstore_package.py
+          python3 tools/release/prepare_altstore_package.py upstream/bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/artifact/Lunelle-iOS-release.ipa"
       - name: Verify configured distribution package and original icons
         run: |
           set -euo pipefail
@@ -124,3 +142,28 @@ jobs:
           path: artifact/Lunelle-iOS-release.ipa
           if-no-files-found: error
           retention-days: 7
+  scan:
+    name: Local malware scan of re-signable IPA
+    needs: ipa
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lunelle-iOS-release-unsigned
+          path: candidate
+      - name: Install official Ubuntu ClamAV and update databases
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          sudo timeout 240 freshclam
+          clamscan --version
+      - name: Scan candidate locally, without submitting to outside scanning services
+        run: |
+          set -euo pipefail
+          sha256sum candidate/Lunelle-iOS-release.ipa
+          mkdir unpacked
+          unzip -q candidate/Lunelle-iOS-release.ipa -d unpacked
+          clamscan --recursive --infected --max-filesize=512M --max-scansize=1024M --max-scantime=180000 unpacked/Payload

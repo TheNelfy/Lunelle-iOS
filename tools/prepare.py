@@ -6,11 +6,11 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image
+from appearance.icon_art import master, save_icon, write_primary_composer
 
 UPSTREAM = "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
 BUNDLE = "app.lunelle.messenger"
-MARK = '<path fill="#F6EDE2" d="M256 486c0-132 107-239 239-239h34c132 0 239 107 239 239S661 725 529 725h-77l-126 74 25-119c-57-44-95-115-95-194zm186-68a34 34 0 1 0 0 68 34 34 0 0 0 0-68zm141 0a34 34 0 1 0 0 68 34 34 0 0 0 0-68z" fill-rule="evenodd"/>'
 
 def replace_exact(path, old, new, count=1):
     with path.open(encoding="utf-8", newline="") as f:
@@ -24,16 +24,6 @@ def replace_exact(path, old, new, count=1):
 def checked_out(root):
     return subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()
 
-def icon_image(bg, fg, sz):
-    # Original two-dot speech symbol. 4x supersampling keeps small icons sharp.
-    base = Image.new("RGB", (1024,1024), bg)
-    d = ImageDraw.Draw(base)
-    d.rounded_rectangle((256,247,768,725), radius=237, fill=fg)
-    d.polygon(((350,650),(326,799),(488,703)), fill=fg)
-    d.ellipse((408,418,476,486), fill=bg)
-    d.ellipse((549,418,617,486), fill=bg)
-    return base.resize(sz, Image.Resampling.LANCZOS)
-
 def prepare(root, public):
     if checked_out(root) != UPSTREAM:
         raise RuntimeError("Unexpected source revision")
@@ -44,19 +34,8 @@ def prepare(root, public):
     theme = root/"submodules/TelegramPresentationData/Sources"
     replace_exact(theme/"DefaultDayPresentationTheme.swift", "public let defaultDayAccentColor = UIColor(rgb: 0x0088ff)", "public let defaultDayAccentColor = UIColor(rgb: 0x956047)")
     replace_exact(theme/"DefaultDarkTintedPresentationTheme.swift", "private let defaultDarkTintedAccentColor = UIColor(rgb: 0x2ea6ff)", "private let defaultDarkTintedAccentColor = UIColor(rgb: 0xe69a73)")
-    # The icon composer schema comes from upstream; update only existing layers.
-    composer = app/"Telegram.icon"
-    doc = json.loads((composer/"icon.json").read_text())
-    for group in doc["groups"]:
-        for layer in group["layers"]:
-            if layer["image-name"] == "Oval.svg":
-                layer["fill-specializations"] = [
-                    {"value":{"linear-gradient":["srgb:0.25,0.16,0.13,1.0","srgb:0.12,0.075,0.065,1.0"]}},
-                    {"appearance":"dark","value":{"automatic-gradient":"srgb:0.16,0.10,0.08,1.0"}}]
-            elif layer["image-name"] == "Plane.svg":
-                layer["name"] = "Conversation"
-    (composer/"icon.json").write_text(json.dumps(doc,indent=2)+"\n")
-    (composer/"Assets/Plane.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'+MARK+'</svg>\n')
+    # Render the very same reference-matched master used by appearance previews.
+    write_primary_composer(app/"Telegram.icon")
     for directory in [app/"AppIcons.xcassets",app/"DefaultAppIcon.xcassets",*app.glob("*.alticon")]:
         for path in directory.rglob("*.png"):
             with Image.open(path) as im:
@@ -64,8 +43,8 @@ def prepare(root, public):
             if size[0] != size[1]:
                 raise RuntimeError(f"Non-square icon: {path}")
             # Preserve each asset's exact dimensions and filename, including alternates.
-            color = "#2B211D" if "Black" in str(path) else "#684636"
-            icon_image(color,"#F6EDE2",size).save(path)
+            design = "Ink" if "Black" in str(path) else "Roast"
+            save_icon(master(design).resize(size,Image.Resampling.LANCZOS),path)
     # Public CI is intentionally offline-credential-only. A real client must
     # use independently obtained Telegram API credentials, never an upstream ID.
     api_id = os.environ.get("LUNELLE_API_ID","")

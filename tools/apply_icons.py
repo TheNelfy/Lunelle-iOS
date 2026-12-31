@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Apply after tools/prepare.py, once per fresh pinned upstream checkout."""
 import argparse
-import json
 from pathlib import Path
 import shutil
 import subprocess
-from PIL import Image, ImageDraw
+from PIL import Image
+from appearance.icon_art import DESIGNS, master as original_design, save_icon, write_primary_composer
 
 PIN = "4334a025cfdfcbf10ed5d98d5f07914797e7c19f"
-DESIGNS = ["Roast", "Terra", "Ink", "Jade"]
 ASSETS = Path(__file__).resolve().parent / "appearance"
 
 def read(path):
@@ -29,36 +28,6 @@ def segment(path, start, end, new):
         raise ValueError(f"Unexpected block in {path}: {start[:65]}")
     replace(path, data[data.index(start):data.index(end, data.index(start))], new)
 
-def original_design(style):
-    # Drawing masters, 1024x1024, full-bleed and opaque; iOS applies the app mask.
-    colors = dict(Roast=("#573c30","#30221e","#f6ede2"),
-                  Terra=("#b46347","#884131","#fff1dc"),
-                  Ink=("#242329","#131319","#e9e2d5"),
-                  Jade=("#294b42","#172d2b","#d8edce"))
-    top, bottom, ink = colors[style]
-    def rgb(h): return tuple(bytes.fromhex(h[1:]))
-    r1, r2 = rgb(top), rgb(bottom)
-    img = Image.new("RGB", (1024,1024)); d = ImageDraw.Draw(img)
-    for y in range(1024):
-        t = y / 1023
-        d.line((0,y,1023,y), fill=tuple(round(a*(1-t)+b*t) for a,b in zip(r1,r2)))
-    mask = Image.new("L", img.size)
-    m = ImageDraw.Draw(mask)
-    # Deliberate two-dot speech silhouette, not a plane, bird or Telegram mark.
-    m.rounded_rectangle((240,244,784,714), radius=225, fill=255)
-    m.polygon([(348,621),(310,804),(526,685)],fill=255)
-    if style == "Ink":
-        m.rounded_rectangle((282,285,742,673),radius=189,fill=0)
-        m.polygon([(379,599),(362,718),(503,647)],fill=0)
-        for x in [439,579]: m.ellipse((x-29,449,x+29,507),fill=255)
-    else:
-        for x in [439,579]: m.ellipse((x-34,432,x+34,500),fill=0)
-    if style == "Jade":
-        # Offset copper-colored echo behind the bubble, joined by a narrow gap.
-        d.arc((206,205,824,756), 203, 305, fill="#b8ab7e", width=17)
-    img.paste(ink,(0,0,1024,1024),mask)
-    return img
-
 def render_icons(root):
     app=root/"Telegram/Telegram-iOS"
     for design in DESIGNS:
@@ -66,19 +35,11 @@ def render_icons(root):
         directory=app/"LunelleIconPreviews"
         directory.mkdir(exist_ok=True)
         for scale in [2,3]:
-            master.resize((60*scale,60*scale), Image.Resampling.LANCZOS).save(directory/f"Lunelle{design}Preview@{scale}x.png")
+            save_icon(master.resize((60*scale,60*scale), Image.Resampling.LANCZOS), directory/f"Lunelle{design}Preview@{scale}x.png")
         if design=="Roast":
             # Use the very same full-bleed master for the Composer primary and
             # its preference thumbnail. The system still applies its own mask.
-            composer = app/"Telegram.icon"
-            master.save(composer/"Assets/LunelleRoast.png")
-            spec = composer/"icon.json"
-            doc = json.loads(read(spec))
-            group, = doc["groups"]
-            group["layers"] = [{"image-name":"LunelleRoast.png","name":"Original","glass":False}]
-            group["shadow"]["opacity"] = 0
-            group["specular"] = False
-            write(spec,json.dumps(doc,indent=2)+"\n")
+            write_primary_composer(app/"Telegram.icon")
             continue
         owner="Lunelle"+design
         directory=app/(owner+".alticon")
@@ -88,7 +49,7 @@ def render_icons(root):
             for s in scales:
                 side=round(point*s)
                 suffix="" if s==1 else f"@{s}x"
-                master.resize((side,side), Image.Resampling.LANCZOS).save(directory/(owner+role+suffix+".png"))
+                save_icon(master.resize((side,side), Image.Resampling.LANCZOS), directory/(owner+role+suffix+".png"))
 
 def apply(root):
     if subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"],text=True).strip()!=PIN:
