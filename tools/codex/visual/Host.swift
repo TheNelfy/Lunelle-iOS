@@ -61,6 +61,81 @@ private final class ComposerMount: UIViewController {
     }
 }
 
+/// Mount the exact inline cards (different width, timestamp and truncation
+/// rules from the archive) independently of any Telegram message or network.
+private final class InlineMount: UIViewController {
+    private let cards = UIStackView()
+    private var activations = 0
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.title = "История удалений"
+        self.view.backgroundColor = .systemGroupedBackground
+        self.cards.axis = .vertical
+        self.cards.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(self.cards)
+        let safe = self.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            self.cards.topAnchor.constraint(equalTo: safe.topAnchor, constant: 10),
+            self.cards.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            self.cards.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)
+        ])
+        let voice = Bundle.main.url(forResource: "voice", withExtension: "ogg")!
+        let round = Bundle.main.url(forResource: "round", withExtension: "mp4")!
+        let rows: [(Bool, LunelleArchiveKind, LunelleArchiveFormat?, String, URL?)] = [
+            (true, .text, nil, "Встречаемся в субботу?", nil),
+            (false, .text, nil, "Да, в 11 утра.", nil),
+            (true, .voice, .ogg, "", voice),
+            (false, .roundVideo, .mp4, "", round),
+            (true, .video, nil, "Запись со встречи", nil)
+        ]
+        for (index, row) in rows.enumerated() {
+            let size = row.4.flatMap { try? Data(contentsOf: $0).count } ?? 0
+            let record = LunelleDeletedMessage(id: UUID(), peer: 101, message: Int32(index + 1), thread: nil,
+                chat: "Команда", author: row.0 ? "Анна" : "Дима", incoming: row.0,
+                sent: 1_798_700_400 + Int32(index * 60), removed: Date(), text: row.3,
+                kind: row.1, format: row.2, bytes: size)
+            let card = LunelleHistoryBubbleView(frame: .zero)
+            self.cards.addArrangedSubview(card)
+            card.configure(record, url: row.4, russian: true, showChat: false, inline: true, font: .systemFont(ofSize: 17))
+            card.onOpen = { [weak self] in self?.activations += 1 }
+        }
+        self.checkOpus(voice)
+    }
+
+    private func checkOpus(_ url: URL) {
+        let reader = OggOpusReader(path: url.path)!
+        var left = [Float](repeating: 0, count: 5760)
+        var right = left
+        var frames: Int32 = 0
+        for _ in 0..<100 {
+            let count = reader.lunelleRead(left: &left, right: &right, frames: 5760)
+            precondition((0...5760).contains(count))
+            if count == 0 { break }
+            precondition(left.prefix(Int(count)).allSatisfy { $0.isFinite })
+            precondition(right.prefix(Int(count)).allSatisfy { $0.isFinite })
+            frames += count
+        }
+        precondition(frames == 4800)
+    }
+
+    func verify() {
+        let cards = self.cards.arrangedSubviews
+        precondition(cards.count == 5)
+        var last: CGFloat = 0
+        for (index, card) in cards.enumerated() {
+            precondition(card.frame.minY >= last && card.frame.height >= 44)
+            last = card.frame.maxY
+            let bubble = card.subviews[0]
+            precondition(bubble.frame.width <= card.frame.width * 0.9 + 1)
+            precondition(index.isMultiple(of: 2) ? bubble.frame.minX < 1 : abs(bubble.frame.maxX - card.bounds.width) < 1)
+            precondition(card.accessibilityLabel?.contains("Удалено") == true && card.accessibilityActivate())
+        }
+        precondition(self.activations == cards.count)
+        precondition(cards.last?.accessibilityLabel?.contains("нет локального файла") == true)
+    }
+}
+
 @objc(CaptureScene) final class CaptureScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     private let args = ProcessInfo.processInfo.arguments
@@ -106,6 +181,10 @@ private final class ComposerMount: UIViewController {
                 precondition(accounts.tableView.numberOfSections == (self.args.contains("accounts") ? 2 : 1))
                 precondition(accounts.tableView.numberOfRows(inSection: 0) == (self.args.contains("accounts") ? 4 : 1))
             }
+        } else if self.args.contains("inline") {
+            let mount = InlineMount()
+            window.rootViewController = UINavigationController(rootViewController: mount)
+            self.finish { mount.verify() }
         } else if self.args.contains("composer") {
             let mount = ComposerMount()
             window.rootViewController = UINavigationController(rootViewController: mount)

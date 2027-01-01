@@ -41,8 +41,12 @@ done
 cp upstream/Telegram/Telegram-iOS/LunelleIconPreviews/*.png "$app/"
 python3 - "$app" <<'PY'
 from pathlib import Path
-import sys, shutil, plistlib
+import sys, shutil, plistlib, base64
 app = Path(sys.argv[1])
+test = Path('tools/codex/tests/LunelleDeletionTests.swift').read_text()
+for token, name in [('voice', 'voice.ogg'), ('video', 'round.mp4')]:
+    text = test.split('let '+token+' = try XCTUnwrap(Data(base64Encoded: """')[1].split('"""')[0]
+    (app/name).write_bytes(base64.b64decode(''.join(text.split()), validate=True))
 for path in app.glob('*Preview@*png'):
     shutil.copy(path, app/path.name.replace("Preview", ""))
 icons = {'CFBundlePrimaryIcon': {'CFBundleIconFiles':['LunelleRoast']},

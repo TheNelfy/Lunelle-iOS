@@ -15,21 +15,35 @@ def targets():
     runtimes = query('runtimes')
     types = query('devicetypes')
     names, version, runtime = select(query('devices'), runtimes, types, sdk, matches)
-    selected = next(r for r in runtimes['runtimes'] if r['identifier'] == runtime)
-    available = {row['name'] for row in types['devicetypes'] if row['name'].startswith('iPhone ')}
-    supported = {d.get('name') for d in selected.get('supportedDeviceTypes', []) if isinstance(d, dict)}
-    choices = sorted(available.intersection(supported))
-    if choices:
-        print('Runtime device types:', ', '.join(choices), file=sys.stderr)
-    preferred = ['iPhone 15', 'iPhone 17', 'iPhone 18 Pro', 'iPhone 16', 'iPhone 17 Pro', 'iPhone 16 Pro', 'iPhone 15 Pro']
-    candidates = [n for n in preferred if n in available] + names + choices
-    candidates = [name for name in dict.fromkeys(candidates) if re.fullmatch(r'iPhone [A-Za-z0-9 ()-]+', name)]
-    return sorted(candidates, key=lambda name: 'Duo' in name), version, runtime
+    return ordered_targets(runtimes, types, names, runtime)
+
+
+def ordered_targets(runtimes, types, names, mapped):
+    # Direct simctl launches (unlike Bazel's SDK-mapped XCTest runner) can
+    # use a different installed runtime. 27.1 is Duo-only on some images.
+    available = {row['name'] for row in types['devicetypes'] if re.fullmatch(r'iPhone [A-Za-z0-9 ()-]+', row['name'])}
+    preferred = ['iPhone 15', 'iPhone 15 Pro', 'iPhone 16', 'iPhone 17', 'iPhone 18 Pro', 'iPhone 17 Pro', 'iPhone 16 Pro']
+    versions = ['27.3.1', '27.3', '27.2', '27.0', '27.1']
+    options = []
+    for record in runtimes['runtimes']:
+        runtime, version = record['identifier'], record['version']
+        if not record.get('isAvailable') or record.get('platform') != 'iOS':
+            continue
+        if version not in versions and runtime != mapped:
+            continue
+        supported = {d.get('name') for d in record.get('supportedDeviceTypes', []) if isinstance(d, dict)}
+        candidates = preferred + names + sorted(available.intersection(supported))
+        for index, name in enumerate(dict.fromkeys(candidates)):
+            if name not in available:
+                continue
+            rank = (name != 'iPhone 15', 'Duo' in name, versions.index(version) if version in versions else 10,
+                    index, bool(supported) and name not in supported, runtime != mapped)
+            options.append((rank, (name, version, runtime)))
+    return [target for _, target in sorted(options)]
 
 
 def create(title):
-    names, version, runtime = targets()
-    for name in names:
+    for name, version, runtime in targets():
         print('Trying', name, 'iOS', version, file=sys.stderr, flush=True)
         try:
             uid = subprocess.check_output(['xcrun', 'simctl', 'create', title, name, runtime], text=True).strip()

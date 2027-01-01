@@ -14,6 +14,12 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+# Compilation stays on Telegram's pinned Xcode 27.1. Use a stable 27.2
+# CoreSimulator when available so a normal iPhone 15 can be created.
+if [[ -d /Applications/Xcode_27.2.app/Contents/Developer ]]; then
+  export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+fi
+xcrun simctl list runtimes
 sim=$(python3 tools/codex/tests/devices.py "$out")
 # CoreSimulator refuses ambiguous screenshot and recordVideo commands on Duo.
 # LCD (primary) is display 1 on the Xcode 27.1 iPhone Duo runtime.
@@ -54,6 +60,8 @@ capture accounts dark
 capture locked light
 capture history light
 capture history dark
+capture inline light
+capture inline dark
 capture composer light
 capture composer dark tail
 capture icons light
@@ -72,7 +80,7 @@ from pathlib import Path
 from PIL import Image, ImageStat
 import sys
 files = list(Path(sys.argv[1]).glob('*.png'))
-assert len(files) == 10
+assert len(files) == 12
 for path in files:
     with Image.open(path) as image:
         assert min(image.size)>500 and max(image.size)>1000 and max(ImageStat.Stat(image.convert('RGB')).stddev)>10
