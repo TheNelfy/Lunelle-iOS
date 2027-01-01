@@ -22,19 +22,28 @@ final class CodexMenuHost: UIViewController {
     private var lastSize: CGSize = .zero
     private var lastInsets = UIEdgeInsets.zero
 
+    private func reached(_ stage: String) {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        try! Data(stage.utf8).write(to: dir.appendingPathComponent("menu-stage"), options: .atomic)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.reached("scene")
         defaultNavigationBarImpl = { NavigationBarNode(presentationData: $0) }
         self.settings.useDarkTheme = self.args.contains("dark")
         self.overrideUserInterfaceStyle = self.settings.useDarkTheme ? .dark : .light
         self.view.backgroundColor = .systemGroupedBackground
         self.session = (HarnessAccount.make() |> deliverOnMainQueue).start(next: { [weak self] account in
             guard let self else { return }
+            self.reached("postbox")
             let context = HarnessAccountContext(account: account, settings: self.settings)
             precondition(!context.account.testingEnvironment)
             self.checkProfileRows()
+            self.reached("profiles")
             precondition(LunelleAppearance.icons.count == 4)
             for item in LunelleAppearance.icons { precondition(UIImage(named: item.preview) != nil) }
+            self.reached("icons")
             let menu = lunelleSettingsController(context: context) as! ItemListController
             self.menu = menu
             self.addChild(menu)
@@ -42,6 +51,7 @@ final class CodexMenuHost: UIViewController {
             menu.didMove(toParent: self)
             self.view.setNeedsLayout()
             self.view.layoutIfNeeded()
+            self.reached("mounted")
             self.exercise(tries: 100)
         })
     }
@@ -77,11 +87,13 @@ final class CodexMenuHost: UIViewController {
             return
         }
         let next = self.args.contains("switched")
+        self.reached("switches")
         if LunellePreferences.formattingToolbarEnabled == next { precondition(toolbar.accessibilityActivate()) }
         if LunelleAppearance.badgeEnabled != next { precondition(badge.accessibilityActivate()) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             precondition(LunellePreferences.formattingToolbarEnabled != next)
             precondition(LunelleAppearance.badgeEnabled == next)
+            self.reached("callbacks")
             if self.args.contains("lower") {
                 let scroll = ListViewScrollToItem(index: 11, position: .top(0.0), animated: false,
                                                   curve: .Default(duration: nil), directionHint: .Down)

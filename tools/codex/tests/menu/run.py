@@ -96,6 +96,7 @@ def exercise(app):
         root = Path(sim('get_app_container', uid, BUNDLE, 'data'))
         assert root.is_dir() and uid in str(root)
         marker = root / 'Documents/menu-ready'
+        stage = root / 'Documents/menu-stage'
         display = ['--display=1'] if 'Duo' in model else []
         sim('status_bar', uid, 'override', '--time', '9:41', '--batteryLevel', '100', check=False)
         for theme in ('light', 'dark'):
@@ -103,6 +104,7 @@ def exercise(app):
                 label = theme+'-'+view
                 print(model, version, label, flush=True)
                 marker.unlink(missing_ok=True)
+                stage.unlink(missing_ok=True)
                 sim('ui', uid, 'appearance', theme)
                 sim('launch', uid, BUNDLE, '-AppleLanguages', '(en)', '-AppleLocale', 'en_US', theme, view)
                 for _ in range(90):
@@ -113,7 +115,10 @@ def exercise(app):
                 sim('io', uid, 'screenshot', *display, dest)
                 if not marker.exists():
                     # No raw app logs or account contents in artifacts.
-                    raise RuntimeError('Native menu did not reach its layout and profile assertions')
+                    reached = stage.read_text() if stage.is_file() else 'launch'
+                    if reached not in ('scene', 'postbox', 'profiles', 'icons', 'mounted', 'switches', 'callbacks'):
+                        reached = 'launch'
+                    raise RuntimeError('Native menu failed after ' + reached)
                 with Image.open(dest) as image:
                     w, h = image.size
                     center = image.crop((0, h//6, w, h*5//6)).convert('RGB')
