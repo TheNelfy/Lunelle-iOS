@@ -19,16 +19,34 @@ text = build.read_text()
 needle = 'name = "TelegramCoreTestRunner",\n    device_type = "iPhone 17",\n    os_version = "26.5",'
 assert text.count(needle) == 1
 build.write_text(text.replace(needle, f'name = "TelegramCoreTestRunner",\n    device_type = "{name}",\n    os_version = "{version}",'))
+# Both Apple test runners otherwise contend for the same named simulator.
+# Keep every upstream test, including Lean, and serialize *test execution* only.
+make = root / 'build-system/Make/Make.py'
+original = make.read_text()
+assert original.count('TEST_SUITE_JOBS = 4') == 1
+make.write_text(original.replace('TEST_SUITE_JOBS = 4', 'TEST_SUITE_JOBS = 1'))
 command = [sys.executable, '-u', 'build-system/Make/Make.py',
            '--bazelUserRoot='+os.environ['RUNNER_TEMP']+'/lunelle-sync', 'test',
            '--xcodeManagedCodesigning', '--configurationPath=build-input/lunelle-configuration.json', '--suite=sync']
-status = subprocess.run(command, cwd=root).returncode
+try:
+    status = subprocess.run(command, cwd=root).returncode
+finally:
+    make.write_text(original)
 methods = re.findall(r'func (testCodex\w+)\(', (root/'submodules/TelegramCore/Tests/StateSync/LunelleDeletionTests.swift').read_text())
 assert len(methods) >= 4
 failed = False
 for target in ['TelegramCoreTests', 'TelegramCoreTestsLeanSyncCore']:
     log = root/'bazel-testlogs/submodules/TelegramCore'/target/'test.log'
     lines = log.read_text(errors='replace').splitlines() if log.is_file() else []
+    # Bazel elides the complete output of a failed suite once it exceeds
+    # 1 MB. Extract bounded XCTest evidence from each test.log on the host.
+    totals = [line for line in lines if re.search(r'Executed \d+ tests?, with \d+ failures?', line)]
+    if totals:
+        print(target, totals[-1].strip()[:250])
+    messages = [line for line in lines if re.search(r'error: |Test Case .* failed|uncaught exception|SIGABRT|Fatal error|Testing failed', line, re.I)]
+    for line in messages[:80]:
+        if not re.search(r'(?i)credential|api.?(?:id|hash)|auth.?key|password|[0-9a-f]{32}', line):
+            print(target, 'XCTest', line[:450])
     for method in methods:
         passed = any(method in line and 'passed' in line.lower() for line in lines)
         print(target, method, 'PASS' if passed else 'NO PASS')

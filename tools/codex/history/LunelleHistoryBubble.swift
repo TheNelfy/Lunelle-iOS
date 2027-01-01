@@ -5,8 +5,17 @@ import TelegramCore
 
 /// These bubbles belong to a local timeline. They have no Telegram message
 /// actions, delivery checks, reactions, or network-backed image requests.
-final class LunelleHistoryBubble: UITableViewCell {
+public final class LunelleHistoryBubbleView: UIView {
     private let bubble = UIView()
+    public var onOpen: (() -> Void)? {
+        didSet { self.bubble.isUserInteractionEnabled = self.onOpen != nil }
+    }
+    @objc private func open() { self.onOpen?() }
+    public override func accessibilityActivate() -> Bool {
+        guard let onOpen else { return super.accessibilityActivate() }
+        onOpen()
+        return true
+    }
     private let header = UILabel()
     private let body = UILabel()
     private let thumbnail = UIImageView()
@@ -20,15 +29,15 @@ final class LunelleHistoryBubble: UITableViewCell {
     private static let thumbnails = DispatchQueue(label: "app.lunelle.codex.thumbnails", qos: .userInitiated)
     private var preview: DispatchWorkItem?
 
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
-        self.selectionStyle = .none
-        self.backgroundConfiguration = .clear()
+    public override init(frame: CGRect) {
+        super.init(frame: frame)
         self.isAccessibilityElement = true
         self.bubble.layer.cornerRadius = 20
         self.bubble.layer.cornerCurve = .continuous
         self.bubble.translatesAutoresizingMaskIntoConstraints = false
-        self.contentView.addSubview(self.bubble)
+        self.addSubview(self.bubble)
+        self.bubble.isUserInteractionEnabled = false
+        self.bubble.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(open)))
 
         self.header.font = .preferredFont(forTextStyle: .subheadline)
         self.header.numberOfLines = 2
@@ -53,7 +62,7 @@ final class LunelleHistoryBubble: UITableViewCell {
         }
         self.thumbnail.layer.cornerRadius = 12
         self.thumbnail.clipsToBounds = true
-        self.thumbnail.contentMode = .scaleAspectFill
+        self.thumbnail.contentMode = .scaleAspectFit
         self.thumbnail.backgroundColor = .tertiarySystemFill
         let height = self.thumbnail.heightAnchor.constraint(equalToConstant: 148)
         height.priority = .defaultHigh
@@ -67,13 +76,13 @@ final class LunelleHistoryBubble: UITableViewCell {
         stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false
         self.bubble.addSubview(stack)
-        let width = self.bubble.widthAnchor.constraint(lessThanOrEqualTo: self.contentView.widthAnchor, multiplier: 0.9)
+        let width = self.bubble.widthAnchor.constraint(lessThanOrEqualTo: self.widthAnchor, multiplier: 0.9)
         width.priority = .required
         let floor = self.bubble.widthAnchor.constraint(greaterThanOrEqualToConstant: 190)
         floor.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            self.bubble.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 5),
-            self.bubble.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -5),
+            self.bubble.topAnchor.constraint(equalTo: self.topAnchor, constant: 5),
+            self.bubble.bottomAnchor.constraint(equalTo: self.bottomAnchor, constant: -5),
             width, floor,
             stack.leadingAnchor.constraint(equalTo: self.bubble.leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(equalTo: self.bubble.trailingAnchor, constant: -14),
@@ -82,23 +91,22 @@ final class LunelleHistoryBubble: UITableViewCell {
         ])
     }
 
-    required init?(coder: NSCoder) { return nil }
+    public required init?(coder: NSCoder) { return nil }
 
-    override func prepareForReuse() {
-        super.prepareForReuse()
+    func reset() {
         self.preview?.cancel()
         self.represented = nil
         self.thumbnail.image = nil
     }
 
-    func configure(_ item: LunelleDeletedMessage, url: URL?, russian: Bool, showChat: Bool) {
+    public func configure(_ item: LunelleDeletedMessage, url: URL?, russian: Bool, showChat: Bool, inline: Bool = false, font: UIFont? = nil) {
         func tr(_ ru: String, _ en: String) -> String { russian ? ru : en }
         self.represented = item.id
         self.preview?.cancel()
         self.side?.isActive = false
         self.side = item.incoming
-            ? self.bubble.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor)
-            : self.bubble.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor)
+            ? self.bubble.leadingAnchor.constraint(equalTo: self.leadingAnchor)
+            : self.bubble.trailingAnchor.constraint(equalTo: self.trailingAnchor)
         self.side?.isActive = true
         self.bubble.backgroundColor = item.incoming ? .secondarySystemGroupedBackground : self.tintColor.withAlphaComponent(0.13)
         self.bubble.alpha = UIAccessibility.isDarkerSystemColorsEnabled ? 1.0 : 0.76
@@ -110,9 +118,12 @@ final class LunelleHistoryBubble: UITableViewCell {
         self.header.text = titles.joined(separator: " · ")
         self.header.isHidden = titles.isEmpty
         self.header.textColor = self.tintColor
+        self.body.font = font ?? .preferredFont(forTextStyle: .body)
+        self.body.numberOfLines = inline ? 8 : 0
         self.body.text = item.text
         self.body.isHidden = item.text.isEmpty
-        self.time.text = DateFormatter.localizedString(from: item.removed, dateStyle: .short, timeStyle: .short)
+        let shownDate = inline ? Date(timeIntervalSince1970: TimeInterval(item.sent)) : item.removed
+        self.time.text = DateFormatter.localizedString(from: shownDate, dateStyle: inline ? .none : .short, timeStyle: .short)
         let title: String
         let symbol: String
         switch item.kind {
@@ -133,7 +144,7 @@ final class LunelleHistoryBubble: UITableViewCell {
         self.media.textColor = available ? self.tintColor : .secondaryLabel
         self.thumbnail.image = nil
         self.thumbnail.isHidden = true
-        self.accessibilityTraits = available ? .button : .staticText
+        self.accessibilityTraits = inline || available ? .button : .staticText
         self.accessibilityLabel = [self.header.text, self.body.text, self.attachment.isHidden ? nil : self.media.text,
             tr("Удалено", "Deleted"), self.time.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         if let url, item.kind == .photo {
@@ -153,5 +164,34 @@ final class LunelleHistoryBubble: UITableViewCell {
             self.preview = work
             Self.thumbnails.async(execute: work)
         }
+    }
+}
+
+final class LunelleHistoryBubble: UITableViewCell {
+    private let card = LunelleHistoryBubbleView(frame: .zero)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        self.selectionStyle = .none
+        self.backgroundConfiguration = .clear()
+        self.isAccessibilityElement = false
+        self.card.translatesAutoresizingMaskIntoConstraints = false
+        self.contentView.addSubview(self.card)
+        NSLayoutConstraint.activate([
+            self.card.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor),
+            self.card.trailingAnchor.constraint(equalTo: self.contentView.trailingAnchor),
+            self.card.topAnchor.constraint(equalTo: self.contentView.topAnchor),
+            self.card.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor)
+        ])
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        self.card.reset()
+    }
+
+    func configure(_ item: LunelleDeletedMessage, url: URL?, russian: Bool, showChat: Bool) {
+        self.card.configure(item, url: url, russian: russian, showChat: showChat)
     }
 }

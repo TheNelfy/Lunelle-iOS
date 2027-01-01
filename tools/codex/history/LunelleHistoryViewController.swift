@@ -16,6 +16,8 @@ final class LunelleHistoryViewController: UITableViewController, UISearchResults
     private var visible: [LunelleDeletedMessage] = []
     private var failed = false
     private var loading = true
+    var focus: UUID?
+    private var appeared = false
     private var preview: NSURL?
     private weak var playing: AVPlayer?
 
@@ -55,6 +57,23 @@ final class LunelleHistoryViewController: UITableViewController, UISearchResults
         self.refresh()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        self.appeared = true
+        self.showFocusedItem()
+    }
+
+    private func showFocusedItem() {
+        guard self.appeared, let focus = self.focus, !self.loading else { return }
+        self.focus = nil
+        guard let index = self.visible.firstIndex(where: { $0.id == focus }) else { return }
+        let path = IndexPath(row: index, section: 1)
+        self.tableView.scrollToRow(at: path, at: .middle, animated: false)
+        if self.visible[index].hasMedia {
+            self.tableView(self.tableView, didSelectRowAt: path)
+        }
+    }
+
     @objc private func closePanel() {
         self.navigationController?.dismiss(animated: true)
     }
@@ -75,6 +94,7 @@ final class LunelleHistoryViewController: UITableViewController, UISearchResults
             self.all = rows ?? []
             self.navigationItem.rightBarButtonItem?.isEnabled = !self.all.isEmpty || (self.failed && self.peer == nil)
             self.updateSearchResults(for: self.search)
+            self.showFocusedItem()
         }
     }
 
@@ -115,8 +135,8 @@ final class LunelleHistoryViewController: UITableViewController, UISearchResults
         }
         if enabled {
             self.consent(tr("Сохранять удалённые сообщения?", "Keep deleted messages?"),
-                tr("Во всех чатах этого аккаунта на iPhone останутся локальные копии доступных сообщений и загруженных файлов после удаления. Секретные чаты, защищённые и исчезающие сообщения исключены. Отключение остановит запись. Удалить копии можно кнопкой корзины.",
-                   "This iPhone will keep copies of available messages and downloaded files removed from all chats in this account. Secret chats, protected and disappearing messages are excluded. Turning this off stops recording. Use the trash button to erase copies."), destructive: false, action: update)
+                tr("Удалённые сообщения и уже скачанные файлы останутся на iPhone. Они будут видны прямо в чатах этого аккаунта с отметкой корзины. Секретные чаты, защищённые и исчезающие сообщения исключены. Отключение остановит запись. Удалить копии можно кнопкой корзины.",
+                   "This iPhone will keep available deleted messages and downloaded files. They will appear with a trash icon in this account’s chats. Secret chats, protected and disappearing messages are excluded. Turning this off stops recording. Use the trash button to erase copies."), destructive: false, action: update)
         } else {
             update()
         }

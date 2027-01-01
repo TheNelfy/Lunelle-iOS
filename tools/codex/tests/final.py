@@ -29,6 +29,13 @@ def verify(load):
         assert section.index('lunelleCaptureDeletions(') < section.index(deletion)
     assert 'lunelleReadLeft:' in load('OpusBinding/Sources/OggOpusReader.m')
     assert '//submodules/OpusBinding:OpusBinding' in load('SettingsUI/BUILD')
+    timeline = load('TelegramUI/Sources/ChatHistoryListNode.swift')
+    items = load('TelegramUI/Sources/LunelleTimelineItem.swift')
+    assert timeline.count('case let .LunelleDeletion(') == 2
+    assert 'class LunelleTimelineItem: ListViewItem, ChatHistoryItemWithHeaders' in items
+    assert 'class LunelleTimelineItem: ChatMessageItem' not in items
+    assert 'import Postbox' not in items
+    assert 'public final class LunelleHistoryBubbleView' in load('SettingsUI/Sources/LunelleHistoryBubble.swift')
     print('Final overlay routes, protected storage, native login, deletion order and retained balance features verified.')
 
 if __name__ == '__main__':

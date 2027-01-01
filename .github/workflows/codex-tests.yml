@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare and test on Xcode 27.1 without credentials
-        run: bash tools/codex/prepare.sh
+        run: bash tools/codex/ci/prepare.sh
       - name: Test the mounted production composer using an available iPhone simulator
         run: |
           set -euo pipefail

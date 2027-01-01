@@ -89,6 +89,10 @@ public final class LunelleHistoryStore {
         #endif
     }
 
+    public func owns(_ notification: Notification) -> Bool {
+        return notification.name == Self.changed && notification.object as? String == self.root.path
+    }
+
     private func notify() {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: Self.changed, object: self.root.path)

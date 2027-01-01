@@ -26,7 +26,9 @@ def select(data, runtimes, device_types, sdk_version, sdk_matches):
     if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', version):
         raise RuntimeError(f'Unexpected runtime version {version}')
     names = {d['identifier']: d['name'] for d in device_types['devicetypes']}
-    choices = set()
+    # New Xcode images may have a single pre-created device. simctl create
+    # also supports older available device types for this installed runtime.
+    choices = {name for name in names.values() if name in {"iPhone 15", "iPhone 17"}}
     for device in data['devices'].get(runtime['identifier'], []):
         name = names.get(device.get('deviceTypeIdentifier'), device.get('name', ''))
         if device.get('isAvailable', False) and re.fullmatch(r'iPhone [A-Za-z0-9 ()-]+', name):

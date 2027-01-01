@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 from account_routes import accounts
 from history_routes import history_core, history_ui
+from timeline_routes import timeline
 
 BASE = Path(__file__).resolve().parent
 PIN = '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
@@ -120,6 +121,7 @@ def prepare(root):
     accounts(p, MENU)
     history_core(p)
     history_ui(p, MENU)
+    timeline(p)
     return p
 
 
