@@ -16,9 +16,25 @@ if [[ "${xcode_version%%$'\n'*}" != 'Xcode 27.1' ]]; then
 fi
 printf '%s\n' "$xcode_version"
 [[ "${xcode_version%%$'\n'*}" == 'Xcode 27.1' ]]
-git clone --depth=1 --branch release-13.5 https://github.com/TelegramMessenger/Telegram-iOS.git upstream
+# Hosted runners occasionally lose the connection during an anonymous Git
+# fetch. Keep the pinned origin and all commit checks intact across retries.
+fetch_sources() {
+  local attempt
+  for attempt in 1 2 3; do
+    if "$@"; then return 0; fi
+    if [[ "$attempt" == 3 ]]; then return 1; fi
+    echo "Source download interrupted. Retrying the same GitHub origin."
+    sleep "$((attempt * 15))"
+  done
+}
+test ! -e upstream
+git init --quiet upstream
+git -C upstream remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
+fetch_sources git -C upstream fetch --depth=1 --no-tags origin refs/tags/release-13.5:refs/tags/release-13.5
+test "$(git -C upstream rev-parse 'refs/tags/release-13.5^{}')" = 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+git -C upstream checkout --detach 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
 test "$(git -C upstream rev-parse HEAD)" = 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
-git -C upstream submodule update --init --recursive --jobs 4
+fetch_sources git -C upstream submodule update --init --recursive --jobs 4
 python3 -m venv "$RUNNER_TEMP/lunelle-venv"
 "$RUNNER_TEMP/lunelle-venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r tools/release/icons-requirements.txt
 "$RUNNER_TEMP/lunelle-venv/bin/python" tools/prepare.py upstream --public-preview

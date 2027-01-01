@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Compiled in Tests/ComposerHarness only. The app never includes this host.
+import UIKit
+import AsyncDisplayKit
+import Display
+import HarnessAppContext
+import ItemListUI
+import NavigationBarNode
+import PeerInfoData
+import Postbox
+import SettingsUI
+import SwiftSignalKit
+import TelegramCore
+
+/// Mount the actual controller with upstream's disposable Postbox account.
+/// The harness already isolates the MTProto transport on loopback.
+final class CodexMenuHost: UIViewController {
+    private let settings = HarnessSettings()
+    private var session: Disposable?
+    private var menu: ItemListController?
+    private let args = ProcessInfo.processInfo.arguments
+    private var lastSize: CGSize = .zero
+    private var lastInsets = UIEdgeInsets.zero
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        defaultNavigationBarImpl = { NavigationBarNode(presentationData: $0) }
+        self.settings.useDarkTheme = self.args.contains("dark")
+        self.overrideUserInterfaceStyle = self.settings.useDarkTheme ? .dark : .light
+        self.view.backgroundColor = .systemGroupedBackground
+        self.session = (HarnessAccount.make() |> deliverOnMainQueue).start(next: { [weak self] account in
+            guard let self else { return }
+            let context = HarnessAccountContext(account: account, settings: self.settings)
+            precondition(!context.account.testingEnvironment)
+            self.checkProfileRows()
+            precondition(LunelleAppearance.icons.count == 4)
+            for item in LunelleAppearance.icons { precondition(UIImage(named: item.preview) != nil) }
+            let menu = lunelleSettingsController(context: context) as! ItemListController
+            self.menu = menu
+            self.addChild(menu)
+            self.view.addSubview(menu.view)
+            menu.didMove(toParent: self)
+            self.view.setNeedsLayout()
+            self.view.layoutIfNeeded()
+            self.exercise(tries: 100)
+        })
+    }
+
+    deinit { self.session?.dispose() }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let menu, let window = self.view.window else { return }
+        let size = self.view.bounds.size
+        let safe = self.view.safeAreaInsets
+        guard size != self.lastSize || safe != self.lastInsets else { return }
+        self.lastSize = size
+        self.lastInsets = safe
+        menu.view.frame = self.view.bounds
+        let device = DeviceMetrics(screenSize: size, scale: self.traitCollection.displayScale,
+                                   statusBarHeight: safe.top, onScreenNavigationHeight: safe.bottom)
+        let layout = ContainerViewLayout(size: size, metrics: LayoutMetrics(widthClass: .compact,
+            heightClass: .regular, orientation: .portrait, windowSize: window.bounds.size),
+            deviceMetrics: device, intrinsicInsets: UIEdgeInsets(top: 0, left: 0, bottom: safe.bottom, right: 0),
+            safeInsets: UIEdgeInsets(top: 0, left: safe.left, bottom: 0, right: safe.right),
+            reservedCorners: .none, division: nil, additionalInsets: .zero, statusBarHeight: safe.top,
+            inputHeight: nil, inputHeightIsInteractivellyChanging: false, inVoiceOver: false, presentedInFormSheet: false)
+        menu.containerLayoutUpdated(layout, transition: .immediate)
+    }
+
+    private func exercise(tries: Int) {
+        precondition(tries > 0, "Native switches were not mounted")
+        guard let node = self.menu?.displayNode as? ItemListControllerNode,
+              let toolbar = node.listNode.itemNodeAtIndex(1) as? ItemListSwitchItemNode,
+              let badge = node.listNode.itemNodeAtIndex(4) as? ItemListSwitchItemNode else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.exercise(tries: tries - 1) }
+            return
+        }
+        let next = self.args.contains("switched")
+        if LunellePreferences.formattingToolbarEnabled == next { precondition(toolbar.accessibilityActivate()) }
+        if LunelleAppearance.badgeEnabled != next { precondition(badge.accessibilityActivate()) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            precondition(LunellePreferences.formattingToolbarEnabled != next)
+            precondition(LunelleAppearance.badgeEnabled == next)
+            if self.args.contains("lower") {
+                let scroll = ListViewScrollToItem(index: 11, position: .top(0.0), animated: false,
+                                                  curve: .Default(duration: nil), directionHint: .Down)
+                node.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [],
+                    options: [.Synchronous, .LowLatency], scrollToItem: scroll,
+                    updateSizeAndInsets: nil, stationaryItemRange: nil, updateOpaqueState: nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
+                let index = self.args.contains("lower") ? 19 : 7
+                precondition(node.listNode.itemNodeAtIndex(index) is ItemListDisclosureItemNode)
+                let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                try! Data("mounted".utf8).write(to: dir.appendingPathComponent("menu-ready"), options: .atomic)
+            }
+        }
+    }
+
+    private func checkProfileRows() {
+        func peer(_ number: Int64, photo: Bool) -> EnginePeer {
+            let id = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(number))
+            let resource = CloudPeerPhotoSizeMediaResource(datacenterId: 4, photoId: 8, sizeSpec: .small, volumeId: nil, localId: nil)
+            let picture = TelegramMediaImageRepresentation(dimensions: PixelDimensions(width: 160, height: 160),
+                resource: resource, progressiveSizes: [], immediateThumbnailData: nil)
+            return .user(TelegramUser(id: id, accessHash: nil, firstName: "Fixture", lastName: nil,
+                username: nil, phone: nil, photo: photo ? [picture] : [], botInfo: nil,
+                restrictionInfo: nil, flags: [], emojiStatus: nil, usernames: [], storiesHidden: nil,
+                nameColor: nil, backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil,
+                subscriberCount: nil, verificationIconFileId: nil))
+        }
+        let other = peer(5_123_456_789, photo: true)
+        let own = peer(22, photo: false)
+        func rows(_ shown: EnginePeer, _ chat: EnginePeer, saved: EnginePeer? = nil) -> [LunelleProfileMetadataRow] {
+            let data = PeerInfoScreenData(peer: shown, chatPeer: chat, savedMessagesPeer: saved, cachedData: nil,
+                firstWelcomeMessageText: nil, status: nil, peerNotificationSettings: nil, threadNotificationSettings: nil,
+                globalNotificationSettings: nil, isContact: false, availablePanes: [], groupsInCommon: nil,
+                linkedDiscussionPeer: nil, linkedMonoforumPeer: nil, linkedCommunityData: nil, members: nil,
+                storyListContext: nil, storyArchiveListContext: nil, botPreviewStoryListContext: nil,
+                encryptionKeyFingerprint: nil, globalSettings: nil, invitations: nil, requests: nil,
+                requestsContext: nil, threadData: nil, appConfiguration: nil, isPowerSavingEnabled: nil,
+                accountIsPremium: false, hasSavedMessageTags: false, hasBotPreviewItems: false,
+                isPremiumRequiredForStoryPosting: false, personalChannel: nil, starsState: nil, tonState: nil,
+                starsRevenueStatsState: nil, starsRevenueStatsContext: nil, revenueStatsState: nil,
+                revenueStatsContext: nil, profileGiftsContext: nil, profileGiftsCollectionsContext: nil,
+                premiumGiftOptions: [], webAppPermissions: nil, savedMusicContext: nil, savedMusicState: nil,
+                managedByBot: nil, businessConnectedBot: nil)
+            return lunelleVisibleProfileMetadata(data: data, accountPeerId: own.id, ownNetworkDC: 2,
+                                                testing: false, russian: true)
+        }
+        precondition(rows(other, other).map(\.value) == ["5123456789", "4"])
+        precondition(rows(other, other).map(\.label) == ["ID пользователя", "DC аватара (файл)"])
+        precondition(rows(own, own).map(\.value) == ["22", "2"])
+        precondition(rows(own, own).last?.label == "DC подключения")
+        precondition(rows(other, own).isEmpty && rows(own, own, saved: other).isEmpty)
+    }
+}

@@ -13,7 +13,9 @@ from build_redacted import progress_bucket, ANSI
 
 cli = argparse.ArgumentParser()
 cli.add_argument('--simulator', action='store_true')
-cli.add_argument('--wallet', action='store_true')
+targets = cli.add_mutually_exclusive_group()
+targets.add_argument('--wallet', action='store_true')
+targets.add_argument('--menu', action='store_true')
 args = cli.parse_args()
 mode = 'debug_sim_arm64' if args.simulator else 'release_arm64'
 config_placeholder(src)
@@ -23,6 +25,10 @@ command = [sys.executable, '-u', 'build-system/Make/Make.py', '--bazelUserRoot='
            '--configuration='+mode, '--buildNumber='+os.environ['GITHUB_RUN_NUMBER'], '--continueOnError']
 if args.wallet:
     command.append('--target=//third-party/wallet-engine:wallet_engine_apple_bindgen')
+if args.menu:
+    if not args.simulator:
+        raise SystemExit('Test-only menu host requires a simulator')
+    command.append('--target=//Tests/ComposerHarness:ComposerHarness')
 last = None
 diagnostics = set()
 with subprocess.Popen(command, cwd=src, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
