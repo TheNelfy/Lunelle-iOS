@@ -1,0 +1,35 @@
+name: Lunelle Codex app startup
+on:
+  workflow_dispatch:
+  push:
+    branches: [features/lunelle-codex]
+    paths:
+      - '.github/workflows/codex-launch.yml'
+      - 'tools/codex/tests/launch/**'
+      - 'tools/codex/launch/**'
+permissions:
+  contents: read
+jobs:
+  launch:
+    if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex'
+    runs-on: xcode-27
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare the exact native overlay without credentials
+        run: |
+          bash tools/codex/ci/prepare.sh
+          xcrun swiftc tools/codex/tests/launch/check.swift -o "$RUNNER_TEMP/recognize"
+      - name: Build the full simulator app with the production delegates
+        run: python3 -u tools/codex/ci/diagnostic.py --simulator
+      - name: Check signing variants on a new isolated iPhone simulator
+        run: python3 -u tools/codex/tests/launch/run.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Codex-full-startup
+          path: launch-frames/
+          if-no-files-found: warn
+          retention-days: 14
