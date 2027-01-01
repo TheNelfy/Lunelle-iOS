@@ -18,6 +18,9 @@ def verify(root):
     assert "self.messageTextFonts = ChatPresentationData.messageTextFonts(serif: chatBubbleCorners.serifMessageText" in chat
     assert menu.count("case ayuTypeTuning(")==1 and menu.count("case let .ayuTypeTuning(")==1
     assert menu.count("case let .ayuTypeFont(")==1 and "LunelleCodeTypeface.allCases" in menu
+    # Xcode 27.1 rejects a nested weak capture of an implicitly strong outer reference.
+    assert menu.count("disclosureStyle: .arrow, action: { [model] in\n                let manager = model.context.sharedContext.accountManager") == 1
+    assert "start(next: { [weak model] view in" in menu
     for x in ("result.chatBubbleSettings.serifMessageFont = value", "result.chatBubbleSettings.lunelleCodeTypeface = face",
             "TextSizeSelectionController(context: model.context", "BubbleSettingsController(context: model.context",
             "enabled: available", "let selected = pd.chatBubbleCorners.lunelleCodeTypeface == face"):

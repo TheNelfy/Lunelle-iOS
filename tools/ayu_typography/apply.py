@@ -79,7 +79,7 @@ ACTIONS = '''        case let .ayuTypeSerif(title, enabled):
                 }).start()
             })
         case let .ayuTypeTuning(title, fontSize):
-            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: title, label: "", labelStyle: .text, sectionId: section, style: .blocks, disclosureStyle: .arrow, action: {
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, icon: nil, title: title, label: "", labelStyle: .text, sectionId: section, style: .blocks, disclosureStyle: .arrow, action: { [model] in
                 let manager = model.context.sharedContext.accountManager
                 let _ = (manager.sharedData(keys: Set([ApplicationSpecificSharedDataKeys.presentationThemeSettings]))
                 |> take(1) |> deliverOnMainQueue).start(next: { [weak model] view in
