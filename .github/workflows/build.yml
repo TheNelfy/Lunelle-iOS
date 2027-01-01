@@ -1,20 +1,19 @@
-name: Build Lunelle distribution candidate
+name: Diagnose Lunelle native compilation (no login or secrets)
 on:
   workflow_dispatch:
   push:
-    branches: [release/lunelle-ios]
+    branches: [diagnostics/ayu-codex-compile-20270101]
     paths:
       - 'tools/**'
       - '.github/workflows/build.yml'
 permissions:
   contents: read
 concurrency:
-  group: lunelle-ios-release
+  group: lunelle-ios-no-secret-diagnosis
   cancel-in-progress: true
 jobs:
   ipa:
-    if: github.ref == 'refs/heads/release/lunelle-ios'
-    environment: lunelle-release
+    if: github.ref == 'refs/heads/diagnostics/ayu-codex-compile-20270101'
     # Standard hosted runner, not a charged larger machine.
     runs-on: xcode-27
     timeout-minutes: 240
@@ -22,19 +21,6 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Validate owner's application parameters without printing them
-        env:
-          LUNELLE_RELEASE_API_ID: ${{ secrets.LUNELLE_RELEASE_API_ID }}
-          LUNELLE_RELEASE_API_HASH: ${{ secrets.LUNELLE_RELEASE_API_HASH }}
-        run: |
-          python3 - <<'PYCHECK'
-          import os, sys
-          sys.path.insert(0, 'tools/release')
-          from prepare_release import checked_pair
-          if not checked_pair(os.environ.get('LUNELLE_RELEASE_API_ID'), os.environ.get('LUNELLE_RELEASE_API_HASH')):
-              raise SystemExit('Missing or invalid owner API configuration; no values printed.')
-          print('Release API parameters passed format gate.')
-          PYCHECK
       - name: Verify macOS runner and exact Xcode
         run: |
           set -euo pipefail
@@ -138,56 +124,22 @@ jobs:
           xcrun swiftc -frontend -parse upstream/submodules/SettingsUI/Sources/LunelleSettingsController.swift
           xcrun swiftc -frontend -parse upstream/submodules/TelegramPresentationData/Tests/LunelleTypographyTests.swift
           python3 upstream/build-system/Make/PostboxImportCheck.py upstream
-      - name: Inject owner's application parameters into runner-only configuration
-        env:
-          LUNELLE_RELEASE_API_ID: ${{ secrets.LUNELLE_RELEASE_API_ID }}
-          LUNELLE_RELEASE_API_HASH: ${{ secrets.LUNELLE_RELEASE_API_HASH }}
-        run: |
-          set -eu
-          python3 tools/release/prepare_release.py upstream configure
-      - name: Compile unsigned arm64 distribution IPA (numeric progress only)
+      - name: Assert zero API placeholder and no release credentials
         run: |
           set -euo pipefail
-          python3 -u tools/release/build_redacted.py upstream "$RUNNER_TEMP/lunelle-bazel" "$GITHUB_RUN_NUMBER"
-          mkdir -p "$GITHUB_WORKSPACE/artifact"
-          python3 tools/release/test_altstore_package.py
-          python3 tools/release/prepare_altstore_package.py upstream/bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/artifact/Lunelle-iOS-release.ipa"
-      - name: Verify configured distribution package and original icons
+          python3 - <<'PY'
+          import json, os
+          with open('upstream/build-input/lunelle-configuration.json') as f:
+              c = json.load(f)
+          assert str(c['api_id']) == '0' and c['api_hash'] == '0'*32
+          assert not any(os.environ.get(n) for n in ('LUNELLE_RELEASE_API_ID','LUNELLE_RELEASE_API_HASH','LUNELLE_API_ID','LUNELLE_API_HASH'))
+          print('No-login diagnostic only; no real API parameters.')
+          PY
+      - name: Reproduce exact ARM64 native build with public zero configuration
         run: |
           set -euo pipefail
-          python3 tools/release/verify_release.py artifact/Lunelle-iOS-release.ipa upstream/build-input/lunelle-configuration.json
-          python3 tools/verify_appearance.py artifact/Lunelle-iOS-release.ipa --non-preview
-      - name: Remove runner-only configuration
+          cd upstream
+          python3 -u build-system/Make/Make.py --bazelUserRoot="$RUNNER_TEMP/lunelle-bazel" build --xcodeManagedCodesigning --configurationPath=build-input/lunelle-configuration.json --configuration=release_arm64 --buildNumber="$GITHUB_RUN_NUMBER"
+      - name: Remove diagnostic configuration
         if: always()
         run: rm -f upstream/build-input/lunelle-configuration.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Lunelle-iOS-release-unsigned
-          path: artifact/Lunelle-iOS-release.ipa
-          if-no-files-found: error
-          retention-days: 7
-  scan:
-    name: Local malware scan of re-signable IPA
-    needs: ipa
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lunelle-iOS-release-unsigned
-          path: candidate
-      - name: Install official Ubuntu ClamAV and update databases
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clamav clamav-freshclam
-          sudo systemctl stop clamav-freshclam || true
-          sudo timeout 240 freshclam
-          clamscan --version
-      - name: Scan candidate locally, without submitting to outside scanning services
-        run: |
-          set -euo pipefail
-          sha256sum candidate/Lunelle-iOS-release.ipa
-          mkdir unpacked
-          unzip -q candidate/Lunelle-iOS-release.ipa -d unpacked
-          clamscan --recursive --infected --max-filesize=512M --max-scansize=1024M --max-scantime=180000 unpacked/Payload
