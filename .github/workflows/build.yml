@@ -11,7 +11,6 @@ on:
   push:
     branches: [features/lunelle-codex]
     paths:
-      - '.github/workflows/build.yml'
       - 'tools/codex/ci/build-request.txt'
 permissions:
   contents: read
@@ -54,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      deployments: read
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -62,6 +61,9 @@ jobs:
       - name: Require an existing environment restricted to this exact branch
         env:
           GH_TOKEN: ${{ github.token }}
+          # No environment is attached here. Reject a namesake repository
+          # or organization secret so the configured job cannot fall back.
+          AMBIENT_API: ${{ secrets.LUNELLE_CODEX_API_ID != '' || secrets.LUNELLE_CODEX_API_HASH != '' }}
         run: python3 tools/codex/ci/guard.py
 
   connected:
