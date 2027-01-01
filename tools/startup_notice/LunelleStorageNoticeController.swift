@@ -4,6 +4,16 @@ import UIKit
 /// This offline diagnostic is the root of a real UIWindowScene, never a pre-scene alert.
 @MainActor
 final class LunelleStorageNoticeController: UIViewController {
+    private let failure: LunelleStartupFailure
+
+    init(failure: LunelleStartupFailure) {
+        self.failure = failure
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { return nil }
+
     override func loadView() {
         let root = UIView()
         root.backgroundColor = .systemBackground
@@ -13,9 +23,17 @@ final class LunelleStorageNoticeController: UIViewController {
         heading.accessibilityTraits.insert(.header)
         heading.font = .preferredFont(forTextStyle: .title1)
         let body = UILabel()
-        body.text = russian
-            ? "Разблокируйте iPhone, закройте Lunelle и откройте снова. Если это произошло после переподписания, проверьте команду подписи и доступ к прежней группе приложения (App Group). Не удаляйте Lunelle: это может удалить локальные данные."
-            : "Unlock your iPhone, quit Lunelle and open it again. If you recently re-signed the app, check the signing team and access to the same App Group. Don’t delete Lunelle: that could erase local data."
+        let explanation: String
+        switch self.failure {
+        case .unavailableAppGroup:
+            explanation = russian ? "iOS не предоставила контейнер приложения (App Group)." : "iOS did not provide the app's App Group container."
+        case .protectionConfiguration:
+            explanation = russian ? "Не удалось настроить штатную защиту данных приложения." : "The app's native data protection could not be configured."
+        }
+        let recovery = russian
+            ? "Разблокируйте iPhone, закройте Lunelle и откройте снова. Проверьте прежнюю команду подписи. Не удаляйте приложение: это может удалить локальные данные."
+            : "Unlock your iPhone, quit Lunelle and open it again. Check the original signing team. Don’t delete the app: that could erase local data."
+        body.text = "\(self.failure.rawValue) — \(explanation)\n\n\(recovery)"
         body.font = .preferredFont(forTextStyle: .body)
         for label in [heading, body] {
             label.isAccessibilityElement = true

@@ -17,6 +17,10 @@ def check(root):
     assert SCENE_NOTICE.index("self.window = diagnosticWindow") < SCENE_NOTICE.index("diagnosticWindow.makeKeyAndVisible()") < SCENE_NOTICE.index("return")
     assert app.count("self.lunelleStreamer.attach(to: self.window)") == 1 and app.count("self.lunelleStreamer.setSceneActive(") == 3
     assert all((root / DIR / n).read_bytes() == (ASSETS / n).read_bytes() for n in NEW)
+    helper = (root / DIR / NEW[0]).read_text()
+    assert helper.index("try configureProtection()") < helper.index("let group = resolveGroup()")
+    assert all(word not in helper for word in ("isReadableFile(", "isWritableFile(", "fileExists(", "createDirectory("))
+    assert "case let .failure(failure):" in GUARD and "LunelleStorageNoticeController(failure: failure)" in SCENE_NOTICE
     # Only exact post-release & post-streamer startup anchors may be installed.
     pre = app.replace(OWNER + FLAG, OWNER).replace(GUARD, ORIGINAL)
     marker = '        var isDebugConfiguration = false\n'

@@ -4,28 +4,36 @@ import Foundation
 @main enum StorageTests {
     private enum StubFailure: Error { case protection }
     static func main() throws {
-        // Disposable fixture only; never touch an App Group, Keychain or a Telegram data directory.
+        // Injected resolver and configuration only. No real group, Keychain or Telegram data.
         let files = FileManager.default
-        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try files.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? files.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("regular-file")
-        try Data().write(to: file)
-        var calls = 0
-        for candidate: URL? in [nil, URL(string: "about:blank"), directory.appendingPathComponent("absent"), file] {
-            precondition(LunelleStartupStorage.validated(candidate, configureProtection: { calls += 1 }) == nil)
+        let fixture = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: fixture, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: fixture) }
+        let neverCreated = fixture.appendingPathComponent("resolver-owned", isDirectory: true)
+        var events: [String] = []
+        func attempt(_ url: URL?, fail: Bool = false) -> Result<URL, LunelleStartupFailure> {
+            events = []
+            return LunelleStartupStorage.prepare(configureProtection: {
+                events.append("configure")
+                if fail { throw StubFailure.protection }
+            }, resolveGroup: {
+                events.append("resolve")
+                return url
+            })
         }
-        precondition(calls == 0)
-        let before = try files.contentsOfDirectory(atPath: directory.path)
-        precondition(LunelleStartupStorage.validated(directory, configureProtection: {
-            calls += 1
-            throw StubFailure.protection
-        }) == nil)
-        precondition(calls == 1)
-        precondition(LunelleStartupStorage.validated(directory, configureProtection: { calls += 1 }) == directory)
-        precondition(calls == 2)
-        let after = try files.contentsOfDirectory(atPath: directory.path)
-        precondition(before == after)
-        print("Verified non-file/nil/missing/regular-file stops, protection failure, unchanged success URL and unchanged directory.")
+        precondition(attempt(fixture, fail: true) == .failure(.protectionConfiguration))
+        precondition(events == ["configure"])
+        precondition(attempt(nil) == .failure(.unavailableAppGroup))
+        precondition(events == ["configure", "resolve"])
+        precondition(attempt(URL(string: "about:blank")) == .failure(.unavailableAppGroup))
+        precondition(attempt(fixture) == .success(fixture))
+        precondition(events == ["configure", "resolve"])
+        // The resolver is the authority; the helper must not make root permission
+        // probes or create files. A synthetic URL can model a sandbox root that
+        // POSIX helpers would falsely reject; production uses only the OS group API.
+        precondition(attempt(neverCreated) == .success(neverCreated))
+        let contents = try files.contentsOfDirectory(atPath: fixture.path)
+        precondition(contents.isEmpty)
+        print("PASS: native order restored; missing group and actual protection errors stop with distinct codes; no filesystem probing or storage mutation.")
     }
 }

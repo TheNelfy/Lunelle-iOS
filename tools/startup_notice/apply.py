@@ -11,7 +11,7 @@ SCENE = DIR / "SceneDelegate.swift"
 NEW = ("LunelleStartupStorage.swift", "LunelleStorageNoticeController.swift")
 ASSETS = Path(__file__).resolve().parent
 OWNER = "    private let lunelleStreamer = LunelleStreamerShield()\n"
-FLAG = "    private(set) var lunelleStorageStartupBlocked = false\n"
+FLAG = "    private(set) var lunelleStorageStartupFailure: LunelleStartupFailure?\n"
 GROUP = r'''        let appGroupName = "group.\(baseAppBundleId)"'''
 ORIGINAL = GROUP + '''
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
@@ -19,13 +19,18 @@ ORIGINAL = GROUP + '''
         })
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)'''
 GUARD = GROUP + '''
-        let candidate = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-        guard let appGroupUrl = LunelleStartupStorage.validated(candidate, configureProtection: {
+        let appGroupUrl: URL
+        switch LunelleStartupStorage.prepare(configureProtection: {
             try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
                 BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
             })
-        }) else {
-            self.lunelleStorageStartupBlocked = true
+        }, resolveGroup: {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        }) {
+        case let .success(group):
+            appGroupUrl = group
+        case let .failure(failure):
+            self.lunelleStorageStartupFailure = failure
             return true // UIKit must connect the scene so it can display the diagnostic.
         }'''
 LEGACY = '''        guard let appGroupUrl = maybeAppGroupUrl else {
@@ -36,10 +41,10 @@ LEGACY = '''        guard let appGroupUrl = maybeAppGroupUrl else {
 SCENE_ACTIVE = '''        self.isPrimaryScene = true
         appDelegate.attach(scene: windowScene, connectionOptions: connectionOptions)
         self.window = appDelegate.window'''
-SCENE_NOTICE = '''        if appDelegate.lunelleStorageStartupBlocked {
+SCENE_NOTICE = '''        if let failure = appDelegate.lunelleStorageStartupFailure {
             // A diagnostic scene contains no account data. It must not deliver deep links or run account life-cycle handlers.
             let diagnosticWindow = UIWindow(windowScene: windowScene)
-            diagnosticWindow.rootViewController = LunelleStorageNoticeController()
+            diagnosticWindow.rootViewController = LunelleStorageNoticeController(failure: failure)
             self.window = diagnosticWindow
             diagnosticWindow.makeKeyAndVisible()
             return
@@ -57,7 +62,7 @@ def adapt(app, scene):
     for source, anchors in ((app, (OWNER, "        self.lunelleStreamer.attach(to: self.window)\n        self.window?.makeKeyAndVisible()", 'title: "Lunelle — вход не запущен"', 'Сборка не настроена для подключения к Telegram.', 'if apiId == 0 {', 'UnauthorizedApplicationContext(apiId: buildConfig.apiId, apiHash: buildConfig.apiHash')), (scene, (SCENE_ACTIVE,))):
         if any(source.count(a) != 1 for a in anchors):
             raise ValueError("Apply only to reviewed native release + Streamer")
-    if "lunelleStorageStartupBlocked" in (app + scene):
+    if any(flag in app + scene for flag in ("lunelleStorageStartupBlocked", "lunelleStorageStartupFailure")):
         raise ValueError("Startup diagnostic already installed")
     app = once(once(once(app, OWNER, OWNER + FLAG), ORIGINAL, GUARD), LEGACY, "")
     scene = once(scene, SCENE_ACTIVE, SCENE_NOTICE + SCENE_ACTIVE)
