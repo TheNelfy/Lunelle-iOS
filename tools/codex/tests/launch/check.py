@@ -21,7 +21,7 @@ def check(image, phrases):
 
 if __name__ == '__main__':
     folder = Path(sys.argv[1])
-    for prefix in ('no-group', 'group'):
+    for prefix in ('no-group', 'group', 'team'):
         for suffix in ('', '-second'):
             check(folder/(prefix + suffix + '.png'), ['Lunelle Codex', 'diagnostic build', 'Telegram', 'environment'])
     check(folder/'private.png', ['Lunelle Codex', 'diagnostic build', 'Telegram', 'environment'])
