@@ -1,9 +1,38 @@
-# Lunelle iOS distribution build
+# Сборка Lunelle Codex
 
-This variant is derived from the reviewed V3 overlay on the pinned official Telegram-iOS 13.5 commit. It retains native Telegram phone authorization and uses Lunelle's own registered application identity at compile time. The distinct personal build and offline preview remain available. This configuration does not prove installation, entitlement handling, account login, push, calling, or physical iPhone behavior.
+Только репозиторий `TheNelfy/Lunelle-iOS` и ветка `features/lunelle-codex`. [Workflow сборки](.github/workflows/build.yml) работает в открытом репозитории на стандартных GitHub-hosted runner `xcode-27` и `ubuntu-latest`. Платных увеличенных runner нет. Для компиляции используется Xcode 27.1 из [versions.json](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/versions.json). Проверка интерфейса может запускать готовые компоненты на другом установленном симуляторе.
 
-The owner must create the GitHub Environment `lunelle-release`, restrict deployments to the exact branch `release/lunelle-ios`, and enter Environment secrets `LUNELLE_RELEASE_API_ID` and `LUNELLE_RELEASE_API_HASH` directly in GitHub, using an application registered by the owner on https://my.telegram.org. Do not send them to a chat or commit the values. The reviewed workflow fails without both valid parameters and has no fallback. Do not use official Telegram, Swiftgram, or another developer's application identity.
+## Защищённое окружение
 
-The build uses a standard hosted macOS runner, pinned checkout/upload actions, read-only repository token, exact upstream source and checked overlay preimages. Source and synthetic validation run with placeholder values before the credential injection. The distribution build step suppresses raw stdout/stderr and reports coarse numeric progress only. No raw build log is retained as an artifact. The runner-local configuration is removed after verification, and only the intended unsigned IPA is uploaded. Code and workflow are open; the application parameters are purposefully present in the resulting IPA and are technically extractable, so they must not be considered confidential credentials once distributed. No account passwords, login codes, personal Telegram sessions or private device profiles belong in this build.
+В [Settings → Environments](https://github.com/TheNelfy/Lunelle-iOS/settings/environments) используйте окружение `lunelle-codex` с правилом **Selected branches and tags**. Единственное разрешённое правило должно иметь тип Branch и точное имя `features/lunelle-codex`. Владелец создаёт два Environment secrets — `LUNELLE_CODEX_API_ID` и `LUNELLE_CODEX_API_HASH`. Параметры выдаёт [Telegram](https://my.telegram.org) для зарегистрированного приложения владельца.
 
-See https://core.telegram.org/api/terms and https://core.telegram.org/api/obtaining_api_id. User authorization must use normal Telegram flows. Sign the IPA legitimately on the device. A correctly provisioned native App Group and Apple signing identity are required; a missing group is a signing issue, not a login workaround. Use an authorized iPhone to test normal login and messages before wider distribution. Never publish actual login tokens or codes in screenshots. The optional QR interface is not exposed by this overlay.
+Не дублируйте эти имена на уровне репозитория или организации. Не отправляйте значения в чат, исходники, аргументы команд или логи. Для первоначальной настройки администратор может локально выполнить `python3 tools/codex/ci/setup_environment.py` в этой ветке. GitHub CLI интерактивно запрашивает лишь отсутствующие параметры и сохраняет их в окружении. При несовпадении политики скрипт останавливается, сохраняя прежние правила.
+
+[Проверка политики](tools/codex/ci/guard.py) сверяет публичность репозитория, текущий коммит ветки, имя окружения и все правила. Подготовка, проверка патчей и модульные тесты проходят до настройки приложения. CI подставляет защищённые параметры в файл с правами `0600` на одноразовом runner. Настроенная компиляция выводит только процент выполнения. Отдельный шаг удаляет конфигурацию и при ошибке.
+
+**Важное свойство IPA.** Telegram-iOS включает параметры приложения в исполняемый код. Получатель IPA технически может извлечь их. Секреты CI защищают исходники и журнал сборки. Доступ к артефактам открытого репозитория следует учитывать при принятии решения о распространении. В IPA не должны попадать пользовательские сессии, пароли, коды авторизации или личные профили подписи.
+
+## Запуск
+
+Из доверенной рабочей копии GitHub CLI запускает нужный режим для текущей вершины ветки.
+
+```sh
+gh workflow run build.yml --ref features/lunelle-codex -f variant=connected
+```
+
+| Режим | Назначение |
+| --- | --- |
+| `connected` | Сборка `release_arm64` для устройства с параметрами владельца. Итоговый файл после проверки — `Lunelle-Codex.ipa`. |
+| `diagnostic` | Сборка ARM64 без параметров подключения. Предназначена для поиска ошибок компиляции и проверки запуска. |
+| `signin` | Изолированный XCUITest полного приложения с конфигурацией владельца. Открывает приветствие, форму номера и закрытый экран копий. Ничего не вводит, код не запрашивает. Артефакт содержит только именованные снимки и краткий отчёт. |
+
+Отдельные [тесты композера](.github/workflows/codex-tests.yml), [синхронизации](.github/workflows/codex-sync.yml), [запуска](.github/workflows/codex-launch.yml) и [компонентов UIKit](.github/workflows/codex-visual.yml) выполняются без параметров доступа. Рабочий процесс запуска проверяет запуск без App Group, с исходной группой и с тестовым суффиксом команды и проверяет содержимое экрана локальным Tesseract. CoreSimulator иногда выдаёт путь группы даже без entitlement. В отчёте `startup.txt` фиксируется фактический выбор. Отдельные тесты воспроизводят отсутствие группы и сохранение личного хранилища.
+
+## Что проверяется у файла
+
+- [Подготовка](tools/codex/ci/prepare.sh) фиксирует официальный тег `release-13.5` и коммит `4334a025cfdfcbf10ed5d98d5f07914797e7c19f`. После применения [обновлений библиотек кошелька](tools/codex/audit/wallet.patch) сверяются три файла Cargo и все URL и контрольные суммы Rust-архивов в фактическом разрешении Bazel.
+- [Упаковка](tools/codex/ci/package.sh) проверяет структуру IPA, имена в локализациях, нативную сцену, наличие конфигурации, иконки, архитектуру и динамические ссылки. Приложение получает служебную подпись ad hoc с `com.apple.security.application-groups = [group.app.lunelle.codex]`. Её заменяет установщик при личной переподписи.
+- [Сканирование](tools/codex/ci/scan.sh) проверяет SHA-256 до и после проверки ClamAV. CI обновляет базы и сканирует архив и распакованное дерево локально. Загрузка образца во внешние сервисы не выполняется. Ошибка сканера или превышение лимита останавливает выдачу проверенного файла.
+- Из успешного задания `scan` скачиваются IPA и `Codex-verification` со сроком хранения 14 дней. В отчёт входят `SHA256SUMS`, `clamav.txt`, `lunelle-commit.txt`, `sources.txt`, `crates.txt` и `mach-o.txt`. Промежуточный `Codex-scan-input` хранится два дня и сам по себе не подтверждает прохождение ClamAV.
+
+После личной переподписи хеш изменится. Для проверки на устройстве нужны совместная установка с прежней Lunelle, повторный холодный запуск, вход с реальным номером, обновление подписи с сохранением данных, проверка уведомлений, звонков и защищённых копий. Компиляция и симулятор этих результатов не подтверждают.
