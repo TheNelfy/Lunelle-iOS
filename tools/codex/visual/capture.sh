@@ -14,25 +14,11 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-sim=$(python3 - "$out" <<'PY'
-import json, subprocess, sys
-from pathlib import Path
-from tools.select_composer_simulator import query, select
-sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'], text=True).strip()
-matches = json.loads(subprocess.check_output(['xcrun', 'simctl', 'runtime', 'match', 'list', '-j'], text=True))
-names, version, runtime = select(query('devices'), query('runtimes'), query('devicetypes'), sdk, matches)
-for name in ['iPhone 15'] + [n for n in names if n != 'iPhone 15']:
-    try:
-        udid = subprocess.check_output(['xcrun','simctl','create','Lunelle-Codex-Renderer',name,runtime], text=True).strip()
-    except subprocess.CalledProcessError:
-        continue
-    Path(sys.argv[1], 'device.txt').write_text(f'{name} simulator iOS {version}. Standalone native UIKit components, synthetic data, no login.\n')
-    print(udid)
-    break
-else:
-    raise SystemExit('No compatible simulator')
-PY
-)
+sim=$(python3 tools/codex/tests/devices.py "$out")
+# CoreSimulator refuses ambiguous screenshot and recordVideo commands on Duo.
+# LCD (primary) is display 1 on the Xcode 27.1 iPhone Duo runtime.
+display=""
+if grep -q 'iPhone Duo' "$out/device.txt"; then display="--display=1"; fi
 cat "$out/device.txt"
 xcrun simctl boot "$sim"
 xcrun simctl bootstatus "$sim" -b
@@ -42,19 +28,26 @@ data="$(xcrun simctl get_app_container "$sim" "$bundle" data)"
 mark="$data/Documents/ready"
 capture() {
   local mode="$1" theme="$2"
+  echo "Checking $mode ($theme)"
   shift 2
   xcrun simctl terminate "$sim" "$bundle" >/dev/null 2>&1 || true
   rm -f "$mark"
   xcrun simctl ui "$sim" appearance "$theme"
   xcrun simctl launch "$sim" "$bundle" -AppleLanguages '(ru)' -AppleLocale ru_RU "$mode" "$theme" "$@"
-  for i in {1..30}; do [[ ! -f "$mark" ]] || break; sleep 1; done
+  for i in {1..100}; do [[ ! -f "$mark" ]] || break; sleep 1; done
   if [[ ! -f "$mark" ]]; then
-    xcrun simctl io "$sim" screenshot "$out/failure-$mode.png" || true
+    echo "No view readiness marker"
+    xcrun simctl io "$sim" screenshot $display "$out/failure-$mode.png" || true
+    if [[ -n "$display" ]]; then xcrun simctl io "$sim" screenshot --display=3 "$out/alternate-$mode.png" || true; fi
     xcrun simctl spawn "$sim" log show --style compact --last 35s --predicate 'process == "CodexRenderer"' | tail -60 || true
     exit 1
   fi
   sleep 0.6
-  xcrun simctl io "$sim" screenshot "$out/$mode-$theme.png"
+  xcrun simctl io "$sim" screenshot $display "$out/$mode-$theme.png"
+  if [[ "$mode" = accounts && "$theme" = light && -n "$display" ]]; then
+    mkdir -p "$out/alternate"
+    xcrun simctl io "$sim" screenshot --display=3 "$out/alternate/second.png" || true
+  fi
 }
 capture accounts light
 capture accounts dark
@@ -65,10 +58,10 @@ capture composer light
 capture composer dark tail
 capture icons light
 capture launch dark
-xcrun simctl io "$sim" recordVideo --codec=h264 --force "$out/history.mp4" > "$RUNNER_TEMP/record.log" 2>&1 &
+xcrun simctl io "$sim" recordVideo $display --codec=h264 --force "$out/history.mp4" > "$RUNNER_TEMP/record.log" 2>&1 &
 rec=$!
-for i in {1..80}; do grep -q 'Recording started' "$RUNNER_TEMP/record.log" && break; sleep 0.1; done
-grep -q 'Recording started' "$RUNNER_TEMP/record.log"
+for i in {1..400}; do grep -q 'Recording started' "$RUNNER_TEMP/record.log" && break; sleep 0.1; done
+grep -q 'Recording started' "$RUNNER_TEMP/record.log" || { tail -8 "$RUNNER_TEMP/record.log"; exit 1; }
 capture movie dark
 kill -INT "$rec"
 wait "$rec" || true
