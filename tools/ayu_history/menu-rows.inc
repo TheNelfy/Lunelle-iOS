@@ -1,0 +1,5 @@
+        entries.append(LunelleSettingsEntry(stableId: 840, section: 84, content: .header(tr("ПРИВАТНОСТЬ TELEGRAM", "TELEGRAM PRIVACY"))))
+        entries.append(LunelleSettingsEntry(stableId: 841, section: 84, content: .lunellePrivacy(pd.strings.PrivacySettings_LastSeen, .lastSeen)))
+        entries.append(LunelleSettingsEntry(stableId: 842, section: 84, content: .lunellePrivacy(tr("Время прочтения", "Read time"), .readTime)))
+        entries.append(LunelleSettingsEntry(stableId: 843, section: 84, content: .lunellePrivacy(pd.strings.Privacy_PhoneNumber, .phoneNumber)))
+        entries.append(LunelleSettingsEntry(stableId: 844, section: 84, content: .footer(tr("Настройки действуют по правилам Telegram. Скрытие точного времени не убирает отметку о прочтении или статус набора текста.", "These settings follow Telegram’s privacy rules. Hiding the exact time does not remove read receipts or typing indicators."))))

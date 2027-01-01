@@ -114,6 +114,23 @@ jobs:
           python3 tools/release/prepare_release.py upstream check
           python3 tools/release/prepare_release.py upstream apply
           python3 upstream/build-system/Make/PostboxImportCheck.py upstream
+      - name: Install and verify native Ayu-inspired features (no secrets)
+        run: |
+          set -euo pipefail
+          python3 -B tools/ayu_typography/apply.py upstream --check
+          python3 -B tools/ayu_typography/apply.py upstream
+          python3 -B tools/streamer/apply.py upstream --check
+          python3 -B tools/streamer/apply.py upstream
+          python3 -B tools/quick_translate/apply.py upstream
+          python3 -B tools/ayu_history/apply.py upstream --check
+          python3 -B tools/ayu_history/apply.py upstream
+          python3 -B tools/ayu_typography/test.py upstream
+          python3 -B tools/streamer/test.py upstream --sdk
+          python3 -B tools/quick_translate/test.py upstream --swiftc "$(xcrun -f swiftc)" --require-swift
+          python3 -B tools/ayu_history/test.py upstream --swiftc "$(xcrun -f swiftc)"
+          xcrun swiftc -frontend -parse upstream/submodules/SettingsUI/Sources/LunelleSettingsController.swift
+          xcrun swiftc -frontend -parse upstream/submodules/TelegramPresentationData/Tests/LunelleTypographyTests.swift
+          python3 upstream/build-system/Make/PostboxImportCheck.py upstream
       - name: Inject owner's application parameters into runner-only configuration
         env:
           LUNELLE_RELEASE_API_ID: ${{ secrets.LUNELLE_RELEASE_API_ID }}
