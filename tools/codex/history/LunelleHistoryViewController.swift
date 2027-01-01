@@ -180,7 +180,10 @@ final class LunelleHistoryViewController: UITableViewController, UISearchResults
         if indexPath.section == 1, self.visible.indices.contains(indexPath.row) {
             let cell = tableView.dequeueReusableCell(withIdentifier: "bubble", for: indexPath) as! LunelleHistoryBubble
             let item = self.visible[indexPath.row]
-            cell.configure(item, url: self.store.media(item), russian: self.russian, showChat: self.peer == nil)
+            cell.configure(item, url: self.store.media(item), russian: self.russian, showChat: self.peer == nil) { [weak self] id in
+                guard let self, let row = self.visible.firstIndex(where: { $0.id == id }) else { return }
+                self.tableView(self.tableView, didSelectRowAt: IndexPath(row: row, section: 1))
+            }
             return cell
         }
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)

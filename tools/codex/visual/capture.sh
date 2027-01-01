@@ -62,6 +62,9 @@ capture history light
 capture history dark
 capture inline light
 capture inline dark
+# On a new simulator iOS presents QuickPath onboarding on the first keyboard.
+# Let it finish once, then capture the actual light and dark keyboards.
+capture composer light
 capture composer light
 capture composer dark tail
 capture icons light

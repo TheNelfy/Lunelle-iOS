@@ -99,6 +99,17 @@ private final class InlineMount: UIViewController {
             self.cards.addArrangedSubview(card)
             card.configure(record, url: row.4, russian: true, showChat: false, inline: true, font: .systemFont(ofSize: 17))
             card.onOpen = { [weak self] in self?.activations += 1 }
+            if let url = row.4 {
+                let cell = LunelleHistoryBubble(style: .default, reuseIdentifier: "voiceover")
+                var opened: UUID?
+                cell.configure(record, url: url, russian: true, showChat: false) { opened = $0 }
+                let target = cell.contentView.subviews.compactMap { $0 as? LunelleHistoryBubbleView }.first!
+                precondition(target.accessibilityActivate() && opened == record.id)
+                cell.prepareForReuse()
+                opened = nil
+                _ = target.accessibilityActivate()
+                precondition(opened == nil)
+            }
         }
         self.checkOpus(voice)
     }
@@ -127,6 +138,11 @@ private final class InlineMount: UIViewController {
             precondition(card.frame.minY >= last && card.frame.height >= 44)
             last = card.frame.maxY
             let bubble = card.subviews[0]
+            for style in [UIUserInterfaceStyle.light, .dark] {
+                let traits = UITraitCollection(userInterfaceStyle: style)
+                let surface = bubble.backgroundColor!.resolvedColor(with: traits)
+                precondition(surface.cgColor.alpha == 1)
+            }
             precondition(bubble.frame.width <= card.frame.width * 0.9 + 1)
             precondition(index.isMultiple(of: 2) ? bubble.frame.minX < 1 : abs(bubble.frame.maxX - card.bounds.width) < 1)
             precondition(card.accessibilityLabel?.contains("Удалено") == true && card.accessibilityActivate())

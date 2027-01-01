@@ -10,9 +10,10 @@ public final class LunelleHistoryBubbleView: UIView {
     public var onOpen: (() -> Void)? {
         didSet { self.bubble.isUserInteractionEnabled = self.onOpen != nil }
     }
+    fileprivate var openFromTable: (() -> Void)?
     @objc private func open() { self.onOpen?() }
     public override func accessibilityActivate() -> Bool {
-        guard let onOpen else { return super.accessibilityActivate() }
+        guard let onOpen = self.onOpen ?? self.openFromTable else { return super.accessibilityActivate() }
         onOpen()
         return true
     }
@@ -47,9 +48,9 @@ public final class LunelleHistoryBubbleView: UIView {
         self.media.numberOfLines = 0
         self.time.font = .preferredFont(forTextStyle: .caption1)
         self.time.numberOfLines = 2
-        self.time.textColor = .secondaryLabel
-        self.trash.tintColor = .secondaryLabel
-        self.trash.preferredSymbolConfiguration = .init(textStyle: .caption1)
+        self.time.textColor = UIColor.label.withAlphaComponent(0.9)
+        self.trash.tintColor = self.time.textColor
+        self.trash.preferredSymbolConfiguration = .init(textStyle: .footnote, scale: .medium)
         self.trash.setContentHuggingPriority(.required, for: .horizontal)
         self.mediaIcon.preferredSymbolConfiguration = .init(textStyle: .title3)
         self.mediaIcon.setContentHuggingPriority(.required, for: .horizontal)
@@ -93,10 +94,28 @@ public final class LunelleHistoryBubbleView: UIView {
 
     public required init?(coder: NSCoder) { return nil }
 
+    // Blend into an opaque system surface before fading the card. A custom
+    // Telegram wallpaper can have the opposite brightness to the chat theme.
+    private func accented(_ base: UIColor, amount: CGFloat) -> UIColor {
+        let accent: UIColor = self.tintColor
+        return UIColor { traits in
+            let background = base.resolvedColor(with: traits)
+            guard traits.accessibilityContrast != .high else { return background }
+            let tint = accent.resolvedColor(with: traits)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            var tr: CGFloat = 0, tg: CGFloat = 0, tb: CGFloat = 0
+            guard background.getRed(&r, green: &g, blue: &b, alpha: nil),
+                  tint.getRed(&tr, green: &tg, blue: &tb, alpha: nil) else { return background }
+            return UIColor(red: r + (tr - r) * amount, green: g + (tg - g) * amount,
+                           blue: b + (tb - b) * amount, alpha: 1)
+        }
+    }
+
     func reset() {
         self.preview?.cancel()
         self.represented = nil
         self.thumbnail.image = nil
+        self.openFromTable = nil
     }
 
     public func configure(_ item: LunelleDeletedMessage, url: URL?, russian: Bool, showChat: Bool, inline: Bool = false, font: UIFont? = nil) {
@@ -108,8 +127,10 @@ public final class LunelleHistoryBubbleView: UIView {
             ? self.bubble.leadingAnchor.constraint(equalTo: self.leadingAnchor)
             : self.bubble.trailingAnchor.constraint(equalTo: self.trailingAnchor)
         self.side?.isActive = true
-        self.bubble.backgroundColor = item.incoming ? .secondarySystemGroupedBackground : self.tintColor.withAlphaComponent(0.13)
-        self.bubble.alpha = UIAccessibility.isDarkerSystemColorsEnabled ? 1.0 : 0.76
+        let surface = UIColor.secondarySystemGroupedBackground
+        self.bubble.backgroundColor = item.incoming ? surface : self.accented(surface, amount: 0.12)
+        self.bubble.alpha = UIAccessibility.isDarkerSystemColorsEnabled || UIAccessibility.isReduceTransparencyEnabled ? 1.0 : 0.76
+        let accent = self.accented(.label, amount: 0.28)
         let author = item.incoming ? item.author : tr("Вы", "You")
         let chat = item.chat.isEmpty ? tr("Чат", "Chat") : item.chat
         var titles: [String] = []
@@ -117,7 +138,7 @@ public final class LunelleHistoryBubbleView: UIView {
         if !author.isEmpty && !titles.contains(author) { titles.append(author) }
         self.header.text = titles.joined(separator: " · ")
         self.header.isHidden = titles.isEmpty
-        self.header.textColor = self.tintColor
+        self.header.textColor = accent
         self.body.font = font ?? .preferredFont(forTextStyle: .body)
         self.body.numberOfLines = inline ? 8 : 0
         self.body.text = item.text
@@ -140,8 +161,8 @@ public final class LunelleHistoryBubbleView: UIView {
         self.media.text = title + " · " + (available ? size : tr("нет локального файла", "no local file"))
         self.attachment.isHidden = item.kind == .text
         self.mediaIcon.image = UIImage(systemName: symbol)
-        self.mediaIcon.tintColor = available ? self.tintColor : .secondaryLabel
-        self.media.textColor = available ? self.tintColor : .secondaryLabel
+        self.mediaIcon.tintColor = available ? accent : self.time.textColor
+        self.media.textColor = available ? accent : self.time.textColor
         self.thumbnail.image = nil
         self.thumbnail.isHidden = true
         self.accessibilityTraits = inline || available ? .button : .staticText
@@ -191,7 +212,9 @@ final class LunelleHistoryBubble: UITableViewCell {
         self.card.reset()
     }
 
-    func configure(_ item: LunelleDeletedMessage, url: URL?, russian: Bool, showChat: Bool) {
+    func configure(_ item: LunelleDeletedMessage, url: URL?, russian: Bool, showChat: Bool, open: @escaping (UUID) -> Void) {
         self.card.configure(item, url: url, russian: russian, showChat: showChat)
+        let id = item.id
+        self.card.openFromTable = url == nil ? nil : { open(id) }
     }
 }
