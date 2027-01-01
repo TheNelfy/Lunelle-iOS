@@ -7,6 +7,9 @@ case "$1" in
 esac
 mkdir -p candidate
 python3 tools/codex/audit/verify.py upstream --output evidence/crates.txt
+python3 tools/codex/audit/native.py upstream --output evidence/native.txt
+sed -n '/^Copyright/,/^POSSIBILITY OF SUCH DAMAGE/p' tools/codex/audit/openh264.patch > evidence/OpenH264-LICENSE.txt
+test -s evidence/OpenH264-LICENSE.txt
 python3 tools/release/prepare_altstore_package.py upstream/bazel-bin/Telegram/Telegram.ipa "candidate/$file"
 python3 tools/release/verify_release.py "candidate/$file" upstream/build-input/lunelle-configuration.json $flags
 python3 tools/verify_appearance.py "candidate/$file" --non-preview

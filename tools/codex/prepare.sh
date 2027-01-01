@@ -74,3 +74,4 @@ python3 tools/release/prepare_release.py upstream check
 git -C upstream apply --check --whitespace=error-all "$GITHUB_WORKSPACE/tools/codex/audit/wallet.patch"
 git -C upstream apply --whitespace=error-all "$GITHUB_WORKSPACE/tools/codex/audit/wallet.patch"
 python3 tools/codex/audit/verify.py upstream --before-resolution
+python3 tools/codex/audit/native.py upstream --patch
