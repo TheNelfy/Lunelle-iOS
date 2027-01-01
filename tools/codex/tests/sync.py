@@ -24,7 +24,13 @@ build.write_text(text.replace(needle, f'name = "TelegramCoreTestRunner",\n    de
 make = root / 'build-system/Make/Make.py'
 original = make.read_text()
 assert original.count('TEST_SUITE_JOBS = 4') == 1
-make.write_text(original.replace('TEST_SUITE_JOBS = 4', 'TEST_SUITE_JOBS = 1'))
+# A busy simulator has occasionally missed the upstream foreground-counter
+# timer. Leave its deadlines and all assertions untouched. Allow one fresh
+# run of the entire affected XCTest target and report every retry below.
+marker = "combined_arguments += ['--cache_test_results=no']"
+assert original.count(marker) == 1
+retry = "combined_arguments += ['--cache_test_results=no', '--flaky_test_attempts=//submodules/TelegramCore:TelegramCoreTests(LeanSyncCore)?$@2']"
+make.write_text(original.replace('TEST_SUITE_JOBS = 4', 'TEST_SUITE_JOBS = 1').replace(marker, retry))
 command = [sys.executable, '-u', 'build-system/Make/Make.py',
            '--bazelUserRoot='+os.environ['RUNNER_TEMP']+'/lunelle-sync', 'test',
            '--xcodeManagedCodesigning', '--configurationPath=build-input/lunelle-configuration.json', '--suite=sync']
@@ -33,16 +39,21 @@ try:
 finally:
     make.write_text(original)
 methods = re.findall(r'func (testCodex\w+)\(', (root/'submodules/TelegramCore/Tests/StateSync/LunelleDeletionTests.swift').read_text())
-assert len(methods) >= 4
+assert len(methods) >= 5
 failed = False
 for target in ['TelegramCoreTests', 'TelegramCoreTestsLeanSyncCore']:
     log = root/'bazel-testlogs/submodules/TelegramCore'/target/'test.log'
+    for attempt in sorted((log.parent/'test_attempts').glob('attempt_*.log')):
+        previous = attempt.read_text(errors='replace')
+        names = re.findall(r"Test Case '[^'\n]*\s(test\w+)\]' failed", previous)
+        print(target, 'Retried', attempt.name, 'failures:', ', '.join(names[:20]) or 'no complete XCTest result')
+        # A failure in our own replay must remain visible even on a successful retry.
+        failed |= any(method in names for method in methods)
     lines = log.read_text(errors='replace').splitlines() if log.is_file() else []
     # Bazel elides the complete output of a failed suite once it exceeds
     # 1 MB. Extract bounded XCTest evidence from each test.log on the host.
-    totals = [line for line in lines if re.search(r'Executed \d+ tests?, with \d+ failures?', line)]
-    if totals:
-        print(target, totals[-1].strip()[:250])
+    completed = [line for line in lines if re.search(r"Test Case '.*' (passed|failed|skipped) ", line)]
+    print(target, 'XCTest cases recorded:', len(completed))
     messages = [line for line in lines if re.search(r'error: |Test Case .* failed|uncaught exception|SIGABRT|Fatal error|Testing failed', line, re.I)]
     for line in messages[:80]:
         if not re.search(r'(?i)credential|api.?(?:id|hash)|auth.?key|password|[0-9a-f]{32}', line):

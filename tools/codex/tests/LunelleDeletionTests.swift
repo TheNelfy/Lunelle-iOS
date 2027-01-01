@@ -72,6 +72,72 @@ final class LunelleDeletionTests: StateSyncTestCase {
         XCTAssertEqual(try Data(contentsOf: url), bytes)
     }
 
+    func testCodexCachedVoiceAndRoundVideoPreserveBytesAndCacheMissKeepsCaptionOnly() throws {
+        let store = try self.open()
+        self.fixture.seedAccount(state: self.state(pts: 100))
+        let peer = self.seedUserChat(212)
+        // FFmpeg-generated silence (Opus) and a 16x16 solid-colour frame.
+        // Both decode on their own. Neither contains user material.
+        let voice = try XCTUnwrap(Data(base64Encoded: """
+            T2dnUwACAAAAAAAAAAAAAAAAAAAAAAIotXIBE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAAAAAAABAAAASZW+
+            VAEuT3B1c1RhZ3MGAAAAZmZtcGVnAQAAABQAAABlbmNvZGVyPUxhdmMgbGlib3B1c09nZ1MABPgTAAAAAAAAAAAAAAIAAAAg
+            lTxQBgMDAwMDA/j//vj//vj//vj//vj//vj//g==
+            """, options: .ignoreUnknownCharacters))
+        let video = try XCTUnwrap(Data(base64Encoded: """
+            AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAAhmcmVlAAAAG21kYXQAAAGzABAHAAABthYFGIm2D6Y/AAADC21vb3YA
+            AABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAH0AAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAA
+            AAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAJadHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAQAAAAAA
+            AAH0AAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAQAAAAEAAAAAAAJGVkdHMA
+            AAAcZWxzdAAAAAAAAAABAAAB9AAAAAAAAQAAAAAB0m1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAQAAAACAAVcQAAAAAAC1o
+            ZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAX1taW5mAAAAFHZtaGQAAAABAAAAAAAAAAAAAAAk
+            ZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAE9c3RibAAAANlzdHNkAAAAAAAAAAEAAADJbXA0dgAAAAAAAAAB
+            AAAAAAAAAAAAAAAAAAAAAAAQABAASAAAAEgAAAAAAAAAAQpMYXZjIG1wZWc0AAAAAAAAAAAAAAAAAAAAAAAAAAAAABj//wAA
+            AE9lc2RzAAAAAAOAgIA+AAEABICAgDAgEQAAAAADDUAAAAEwBYCAgB4AAAGwAQAAAbWJEwAAAQAAAAEgAMSNiAAVAIQCFGMG
+            gICAAQIAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAMNQAAAATAAAAAYc3R0cwAAAAAAAAABAAAAAQAAIAAAAAAcc3Rz
+            YwAAAAAAAAABAAAAAQAAAAEAAAABAAAAFHN0c3oAAAAAAAAAEwAAAAEAAAAUc3RjbwAAAAAAAAABAAAALAAAAD11ZHRhAAAA
+            NW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAACGlsc3Q=
+            """, options: .ignoreUnknownCharacters))
+        for id: Int32 in 41...43 {
+            let payload = id == 41 ? voice : video
+            let fileId = 8500 + Int64(id)
+            let resource = LocalFileMediaResource(fileId: fileId, size: Int64(payload.count))
+            if id != 43 {
+                self.fixture.postbox.mediaBox.storeResourceData(resource.id, data: payload, synchronous: true)
+            }
+            let type: TelegramMediaFileAttribute
+            if id == 41 {
+                type = .Audio(isVoice: true, duration: 1, title: nil, performer: nil, waveform: nil)
+            } else {
+                type = .Video(duration: 0.5, size: PixelDimensions(width: 16, height: 16), flags: id == 42 ? [.instantRoundVideo] : [],
+                              preloadSize: nil, coverTime: nil, videoCodec: nil)
+            }
+            let file = TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.CloudFile, id: fileId),
+                partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [],
+                immediateThumbnailData: nil, mimeType: id == 41 ? "audio/ogg" : "video/mp4",
+                size: Int64(payload.count), attributes: [type], alternativeRepresentations: [])
+            self.fixture.storeMessage(peerId: peer, id: id, timestamp: self.baseDate + id, authorId: peer,
+                                      text: id == 43 ? "only caption" : "", media: [file])
+        }
+        self.delete([41, 42, 43])
+        let rows = self.read(store)
+        XCTAssertEqual(rows.count, 3)
+        for id: Int32 in 41...43 {
+            XCTAssertNil(self.fixture.message(self.messageId(peer, id)))
+            let row = try XCTUnwrap(rows.first(where: { $0.message == id }))
+            if id == 43 {
+                XCTAssertEqual(row.text, "only caption")
+                XCTAssertEqual(row.kind, .video)
+                XCTAssertNil(store.media(row))
+                XCTAssertFalse(row.hasMedia)
+            } else {
+                XCTAssertEqual(row.kind, id == 41 ? .voice : .roundVideo)
+                XCTAssertEqual(row.format, id == 41 ? .ogg : .mp4)
+                let url = try XCTUnwrap(store.media(row))
+                XCTAssertEqual(try Data(contentsOf: url), id == 41 ? voice : video)
+            }
+        }
+    }
+
     func testCodexTTLAndProtectedMessagesNeverEnterHistory() throws {
         let store = try self.open()
         self.fixture.seedAccount(state: self.state(pts: 100))
