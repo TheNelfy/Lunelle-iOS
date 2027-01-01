@@ -90,6 +90,14 @@ public func settingsAddAccountLimit(current: SettingsAccountKind, others: [Setti
     # Reinstallation can leave no signed-in account. The phone flow and its
     # back/next buttons stay intact. No automatic reading of Keychain.
     phone = 'AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift'
+    # The keyboard can take away room for the illustration while IntroPhone
+    # is playing. Preserve the latest layout decision at handover.
+    p.replace('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift',
+              '''            self?.animationNode.removeFromSupernode()
+            self?.managedAnimationNode.isHidden = false''',
+              '''            guard let self else { return }
+            self.animationNode.removeFromSupernode()
+            self.managedAnimationNode.isHidden = self.animationNode.isHidden''')
     p.replace(phone, '        if let countriesConfiguration {\n            AuthorizationSequenceCountrySelectionController.setupCountryCodes', '''        if !isTestingEnvironment && otherAccountPhoneNumbers.0 == nil && otherAccountPhoneNumbers.1.isEmpty && account != nil {
             let restore = UIButton(type: .system)
             let ru = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")

@@ -2,6 +2,56 @@
 
 
 def identity(p, menu):
+    # Preserve the native tour, page controls, localization and snapshots.
+    # The ARM64 simulator has no GL intro. It can still display the real mark.
+    intro = 'RMIntro/Sources/platform/ios/RMIntroViewController.m'
+    p.replace(intro, '    bool _loadedView;', '''    UIImageView *_lunelleMark;
+    bool _loadedView;''')
+    p.replace(intro, '        _englishStrings = englishStrings;', '''        englishStrings[@"Tour.Title1"] = @"Lunelle Codex";
+        englishStrings[@"Tour.Text1"] = @"An independent **Telegram** client for iPhone.";
+        _englishStrings = englishStrings;''')
+    # Animate the cover instead of showing the first GL frame behind it.
+    animation = p.read(intro).split('- (void)animateIn {')[1].split('- (void)loadGL')[0]
+    p.replace(intro, animation, animation.replace('_glkView.', '_lunelleMark.'))
+    p.replace(intro, '- (void)loadGL\n{', '''- (void)updateLunelleMark
+{
+    CGFloat width = MAX(1.0, _pageScrollView.bounds.size.width);
+    CGFloat progress = MIN(1.0, MAX(0.0, _pageScrollView.contentOffset.x / width));
+    _lunelleMark.alpha = _glkView == nil ? 1.0 : 1.0 - progress;
+    _glkView.alpha = _lunelleMark.image == nil ? 1.0 : progress;
+}
+
+- (void)loadGL
+{''')
+    p.replace(intro, '        [self startTimer];\n        _isOpenGLLoaded = true;',
+              '''        [self updateLunelleMark];
+        [self startTimer];
+        _isOpenGLLoaded = true;''')
+    p.replace(intro, '    [_pageScrollView setPage:0];', '''    [_pageScrollView setPage:0];
+    _lunelleMark = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"LunelleWelcome"]];
+    _lunelleMark.isAccessibilityElement = NO;
+    _lunelleMark.layer.cornerCurve = kCACornerCurveContinuous;
+    _lunelleMark.clipsToBounds = YES;
+    [self.view addSubview:_lunelleMark];
+    [self updateLunelleMark];''')
+    p.replace(intro, '    _glkView.frame = CGRectChangedOriginY(_glkView.frame, glViewY - statusBarHeight);',
+              '''    _glkView.frame = CGRectChangedOriginY(_glkView.frame, glViewY - statusBarHeight);
+    CGFloat side = floor(MIN(144.0, MAX(72.0, pageY * 0.48)));
+    CGFloat top = MAX(20.0, self.view.safeAreaInsets.top);
+    CGFloat y = top + MAX(0.0, floor((pageY + 20.0 - top - side) / 2.0));
+    _lunelleMark.frame = CGRectMake(floor((self.view.bounds.size.width - side) / 2.0), y, side, side);
+    _lunelleMark.layer.cornerRadius = side * 0.224;
+    [self updateLunelleMark];''')
+    p.replace(intro, '- (void)scrollViewDidScroll:(UIScrollView *)scrollView\n{',
+              '''- (void)scrollViewDidScroll:(UIScrollView *)scrollView
+{
+    [self updateLunelleMark];''')
+    p.replace(intro, '- (UIView *)createAnimationSnapshot {', '''- (UIView *)createAnimationSnapshot {
+    if (_lunelleMark.alpha > 0.5 && _lunelleMark.image != nil) {
+        UIView *mark = [_lunelleMark snapshotViewAfterScreenUpdates:NO];
+        mark.frame = _lunelleMark.frame;
+        return mark;
+    }''')
     for lang, title in [('ar', 'تيليجرام'), ('ko', '텔레그램')]:
         p.replace(f'Telegram/Telegram-iOS/{lang}.lproj/InfoPlist.strings',
                   f'"CFBundleDisplayName" = "{title}";', '"CFBundleDisplayName" = "Lunelle Codex";')

@@ -41,6 +41,9 @@ def check(metadata, appread, preview=True):
         for scale in [2,3]:
             file=f"{name}Preview@{scale}x.png"
             require(png_dimensions(appread(file))==(scale*60,scale*60),file)
+    for scale in (2, 3):
+        name=f"LunelleWelcome@{scale}x.png"
+        require(png_dimensions(appread(name))==(scale*144,scale*144),name)
     if preview:
         scenes=metadata["UIApplicationSceneManifest"]["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"]
         require(any(s.get("UISceneDelegateClassName")=="LunelleOfflineSceneDelegate" for s in scenes),"Public package has wrong scene")
@@ -51,7 +54,7 @@ def verify(ipa, preview):
         require(len(roots)==1,"Expected one main .app")
         prefix=roots[0]
         check(plistlib.loads(z.read(prefix+"Info.plist")),lambda n:z.read(prefix+n), preview)
-    print("Verified both device icon dictionaries, 42 alternate and 8 preview PNGs, and scene mode:", "offline" if preview else "non-preview")
+    print("Verified both device icon dictionaries, 42 alternate, 8 preview and 2 welcome PNGs, and scene mode:", "offline" if preview else "non-preview")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(); p.add_argument("ipa",type=pathlib.Path); p.add_argument("--non-preview",action="store_true")

@@ -25,6 +25,9 @@ def verify(root):
         for scale in (2,3):
             side=60*scale
             check_png(app/"LunelleIconPreviews"/f"Lunelle{style}Preview@{scale}x.png",source.resize((side,side),Image.Resampling.LANCZOS))
+            if style=="Roast":
+                side=144*scale
+                check_png(app/"LunelleIconPreviews"/f"LunelleWelcome@{scale}x.png",source.resize((side,side),Image.Resampling.LANCZOS))
         if style!="Roast":
             name="Lunelle"+style
             for suffix,side in SIZES.items():

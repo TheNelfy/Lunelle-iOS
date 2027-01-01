@@ -21,6 +21,12 @@ def verify(load):
         assert token in app, token
     phone = load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift')
     assert 'lunelle.login.recovery' in phone and 'self.account?.id' in phone
+    layout = load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift')
+    assert 'self.managedAnimationNode.isHidden = self.animationNode.isHidden' in layout
+    assert 'self?.managedAnimationNode.isHidden = false' not in layout
+    intro = load('RMIntro/Sources/platform/ios/RMIntroViewController.m')
+    assert 'englishStrings[@"Tour.Title1"] = @"Lunelle Codex";' in intro
+    assert 'imageNamed:@"LunelleWelcome"' in intro and '[_pageScrollView setPage:0]' in intro
     replay = load('TelegramCore/Sources/State/Sync/StateReplay+Messages.swift')
     assert replay.count('lunelleCaptureDeletions(') == 2
     for boundary, deletion in [('applyDeleteMessagesWithGlobalIds(', 'transaction.deleteMessagesWithGlobalIds('),

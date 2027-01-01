@@ -142,6 +142,11 @@ jobs:
             signin-evidence/phone.png
             signin-evidence/recovery.png
             signin-evidence/reopened.png
+            signin-evidence/iphone15/result.txt
+            signin-evidence/iphone15/welcome.png
+            signin-evidence/iphone15/phone.png
+            signin-evidence/iphone15/recovery.png
+            signin-evidence/iphone15/reopened.png
           if-no-files-found: warn
           retention-days: 14
 

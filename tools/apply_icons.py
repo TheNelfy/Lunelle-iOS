@@ -37,6 +37,9 @@ def render_icons(root):
         for scale in [2,3]:
             save_icon(master.resize((60*scale,60*scale), Image.Resampling.LANCZOS), directory/f"Lunelle{design}Preview@{scale}x.png")
         if design=="Roast":
+            for scale in [2,3]:
+                side=144*scale
+                save_icon(master.resize((side,side), Image.Resampling.LANCZOS), directory/f"LunelleWelcome@{scale}x.png")
             # Use the very same full-bleed master for the Composer primary and
             # its preference thumbnail. The system still applies its own mask.
             write_primary_composer(app/"Telegram.icon")
