@@ -4,6 +4,7 @@ import argparse
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from apply import CORE, SCREEN, NODE, ROUTE, SEARCH, MENU, CHAT, addon, menu
@@ -90,7 +91,8 @@ print("\\(passed) paired-edit cases passed")
     with tempfile.TemporaryDirectory(prefix="lunelle-admin-edit-") as d:
         p = Path(d) / "main.swift"; out = Path(d) / "test"
         p.write_text(fixture)
-        subprocess.run([swiftc, "-warnings-as-errors", str(p), "-o", str(out)], check=True)
+        host_sdk = ['-sdk', subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=True).strip()] if sys.platform == 'darwin' else []
+        subprocess.run([swiftc, *host_sdk, "-warnings-as-errors", str(p), "-o", str(out)], check=True)
         subprocess.run([str(out)], check=True)
 
 if __name__ == "__main__":

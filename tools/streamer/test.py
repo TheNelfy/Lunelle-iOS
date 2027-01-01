@@ -48,7 +48,8 @@ def check(root, sdk=False):
             dst=Path(output)
             subprocess.run(common+['-parse-as-library','-emit-module','-module-name','Display',str(root/PREFS),'-emit-module-path',str(dst/'Display.swiftmodule')],check=True)
             subprocess.run(common+['-I',str(dst),'-parse-as-library','-typecheck',str(root/SHIELD)],check=True)
-            subprocess.run([swift,'-swift-version','5','-warnings-as-errors',str(root/PREFS),str(ASSETS/'tests.swift'),'-o',str(dst/'streamer-tests')],check=True)
+            host_sdk=subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=True).strip()
+            subprocess.run([swift,'-sdk',host_sdk,'-swift-version','5','-warnings-as-errors',str(root/PREFS),str(ASSETS/'tests.swift'),'-o',str(dst/'streamer-tests')],check=True)
             subprocess.run([str(dst/'streamer-tests')],check=True)
         print('PASS: simulator SDK typecheck and host executable')
 if __name__=='__main__':

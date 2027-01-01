@@ -127,7 +127,7 @@ public func lunelleSettingsController(context: AccountContext) -> ViewController
         var entries = [
             LunelleSettingsEntry(stableId: 0, section: 0, content: .header(tr("СООБЩЕНИЯ", "MESSAGES"))),
             LunelleSettingsEntry(stableId: 1, section: 0, content: .toolbar(tr("Панель форматирования", "Formatting toolbar"), local.toolbar)),
-            LunelleSettingsEntry(stableId: 2, section: 0, content: .footer(tr("Восемь действий над полем ввода: новая строка, цитата, очистка, спойлер, жирный, курсив, моноширинный и ссылка.", "Eight actions above the composer: new line, quote, clear, spoiler, bold, italic, monospace and link."))),
+            LunelleSettingsEntry(stableId: 2, section: 0, content: .footer(tr("До 12 действий: новая строка, очистка, цитата, спойлер, жирный, курсив, моноширинный, ссылка, подчёркивание, зачёркивание, блок кода и дата (при поддержке редактора).", "Up to 12 actions: new line, clear, quote, spoiler, bold, italic, monospace, link, underline, strikethrough, code block and date (where supported)."))),
             LunelleSettingsEntry(stableId: 10, section: 1, content: .header(tr("ОФОРМЛЕНИЕ", "APPEARANCE"))),
             LunelleSettingsEntry(stableId: 11, section: 1, content: .badge(tr("Плашка Lunelle", "Lunelle badge"), local.badge)),
             LunelleSettingsEntry(stableId: 12, section: 1, content: .footer(tr("Плашка заменяет обычный заголовок чатов, только когда ей хватает места. Системная строка не меняется.", "Replaces the normal Chats title only when there is space. The system status bar is unchanged."))),

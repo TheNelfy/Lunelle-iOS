@@ -56,6 +56,8 @@ jobs:
           git clone --depth=1 --branch release-13.5 https://github.com/TelegramMessenger/Telegram-iOS.git upstream
           test "$(git -C upstream rev-parse HEAD)" = 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
           git -C upstream submodule update --init --recursive --jobs 4
+      - name: Verify official pinned Rust dependency inventory (read only)
+        run: python3 -B tools/dependency_audit.py upstream
       - name: Prepare Lunelle
         run: |
           set -euo pipefail
@@ -124,10 +126,15 @@ jobs:
           python3 -B tools/quick_translate/apply.py upstream
           python3 -B tools/ayu_history/apply.py upstream --check
           python3 -B tools/ayu_history/apply.py upstream
+          python3 -B tools/startup_notice/apply.py upstream --check
+          python3 -B tools/startup_notice/apply.py upstream
           python3 -B tools/ayu_typography/test.py upstream
           python3 -B tools/streamer/test.py upstream --sdk
           python3 -B tools/quick_translate/test.py upstream --swiftc "$(xcrun -f swiftc)" --require-swift
           python3 -B tools/ayu_history/test.py upstream --swiftc "$(xcrun -f swiftc)"
+          python3 -B tools/startup_notice/test.py upstream --sdk
+          xcrun --sdk macosx swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -warnings-as-errors tools/startup_notice/LunelleStartupStorage.swift tools/startup_notice/StorageTests.swift -o "$RUNNER_TEMP/lunelle-startup-tests"
+          "$RUNNER_TEMP/lunelle-startup-tests"
           xcrun swiftc -frontend -parse upstream/submodules/SettingsUI/Sources/LunelleSettingsController.swift
           xcrun swiftc -frontend -parse upstream/submodules/TelegramPresentationData/Tests/LunelleTypographyTests.swift
           python3 upstream/build-system/Make/PostboxImportCheck.py upstream

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -56,7 +57,8 @@ class InstalledTranslation(unittest.TestCase):
         if not SWIFTC: self.skipTest("No Swift toolchain on this host")
         with tempfile.TemporaryDirectory() as t:
             out=Path(t)/"checks"
-            subprocess.run([SWIFTC,str(ROOT/A.PREF),str(HERE/"tests/main.swift"),"-o",str(out)],check=True)
+            host_sdk = ['-sdk', subprocess.check_output(['xcrun','--sdk','macosx','--show-sdk-path'],text=True).strip()] if sys.platform == 'darwin' else []
+            subprocess.run([SWIFTC,*host_sdk,str(ROOT/A.PREF),str(HERE/"tests/main.swift"),"-o",str(out)],check=True)
             subprocess.run([str(out)],check=True)
             for p in [A.PREF,A.VIEW,A.MENU,A.LEGACY,A.CONTEXT]:
                 subprocess.run([SWIFTC,"-frontend","-parse",str(ROOT/p)],check=True)
