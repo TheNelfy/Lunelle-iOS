@@ -3,7 +3,7 @@
 import argparse, io, json, os, tempfile, contextlib, stat, unittest
 from pathlib import Path
 from prepare_release import HASHES, CONFIG, MAIN, BUILD, ICON, APP, LOG, checked_pair, configure, transform
-from build_redacted import progress_bucket
+from build_redacted import progress_bucket, note_failure
 
 P, H = '2147483647', '1234567890abcdef1234567890abcdef'
 ap=argparse.ArgumentParser();ap.add_argument('source',type=Path);args=ap.parse_args()
@@ -17,6 +17,12 @@ class TestRelease(unittest.TestCase):
         self.assertEqual(progress_bucket(b'\x1b[0m[14,692 / 14,692] done'),100)
         for line in [b'--api_hash='+H.encode(),b'// Build failed '+H.encode(),b'[0 / 0]',b'[10 / 9]',b'[a / b]']:
             self.assertIsNone(progress_bucket(line))
+    def test_only_fixed_categories_leave_configured_build(self):
+        hits = set()
+        for item in ['--api_hash='+H, 'error downloading https://example.invalid/'+H, P+'.swift:15:8: error: '+H,
+                     'No space left on device: '+P, 'item '+P+' connection reset by peer']:
+            note_failure(item.encode(), hits)
+        self.assertEqual(hits, {'download', 'compiler', 'disk'})
     def test_strict_overlay_and_configuration(self):
         with tempfile.TemporaryDirectory() as t:
             root=Path(t)
