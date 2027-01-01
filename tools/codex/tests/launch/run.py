@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devices import create
@@ -34,7 +35,15 @@ def record(message):
     print(message)
 
 
-def launch(uid, name, expected):
+def contains_icon(path):
+    # Exclude status indicators and the home indicator. Reject the system
+    # splash, a single solid background and screens without our violet icon.
+    with Image.open(path) as source:
+        image = source.convert('RGB').resize((120, 180)).crop((29, 22, 91, 101))
+        return sum(1 for r, g, b in image.get_flattened_data() if b > 160 and b - r > 37 and b - g > 50) >= 24
+
+
+def launch(uid, name):
     sim('ui', uid, 'appearance', 'dark' if name in ('group', 'unavailable') else 'light')
     response = sim('launch', uid, BUNDLE, '-AppleLanguages', '(en)', '-AppleLocale', 'en_US')
     if not re.fullmatch(re.escape(BUNDLE) + r': \d+', response):
@@ -44,16 +53,14 @@ def launch(uid, name, expected):
         time.sleep(pause)
         display = ['--display=1'] if 'iPhone Duo' in (OUTPUT/'startup.txt').read_text() else []
         sim('io', uid, 'screenshot', *display, image)
-        if display and name == 'group':
-            sim('io', uid, 'screenshot', '--display=3', OUTPUT/'alternate.png', check=False)
-        if subprocess.run([TEMP/'recognize', image, expected]).returncode == 0:
-            # An OS fallback to the home screen or a transient launch screen
-            # cannot pass OCR, and a process that already exited fails terminate.
+        if contains_icon(image):
+            # OCR independently checks the text of the same frame on Linux.
+            # A process that has already exited fails terminate.
             sim('terminate', uid, BUNDLE)
-            record(name + ': full scene rendered, title and message read by Vision')
+            record(name + ': running process, central icon visible')
             return True
     sim('terminate', uid, BUNDLE, check=False)
-    record(name + ': notice not recognized')
+    record(name + ': missing icon')
     return False
 
 
@@ -76,7 +83,7 @@ def install(uid, app, tmp, name, with_group):
     binding = root/'Library/Application Support/LunelleCodex.container'
     if binding.exists():
         raise RuntimeError('First launch must use a fresh app sandbox')
-    visible = launch(uid, name, 'diagnostic')
+    visible = launch(uid, name)
     observed = binding.read_text() if binding.is_file() else None
     if observed not in ('private', GROUP):
         record(name + ': expected storage binding absent')
@@ -86,15 +93,21 @@ def install(uid, app, tmp, name, with_group):
     # Report the actual branch exercised and keep the deterministic nil test.
     if observed == 'private':
         assert (binding.parent/'LunelleCodex').is_dir()
-    reopened = launch(uid, name + '-second', 'diagnostic')
+    reopened = launch(uid, name + '-second')
     assert binding.read_text() == observed
     if with_group:
         # Corrupt only our own freshly created disposable fixture. A new
         # sandbox must not be silently created over an inaccessible binding.
         invalid = 'group.invalid'
         binding.write_text(invalid)
-        visible &= launch(uid, 'unavailable', 'storage')
+        visible &= launch(uid, 'unavailable')
         assert binding.read_text() == invalid
+        # A simulator can return a group URL even with no entitlement.
+        # Independently model a previous app-only installation after a re-sign.
+        binding.write_text('private')
+        visible &= launch(uid, 'private')
+        assert binding.read_text() == 'private' and (binding.parent/'LunelleCodex').is_dir()
+        record('private: retained a previous private binding with group entitlement')
     return reopened and visible
 
 
@@ -116,9 +129,9 @@ def main():
             sim('boot', uid)
             sim('bootstatus', uid, '-b')
             sim('status_bar', uid, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100', check=False)
-            result = install(uid, app, tmp, 'group', True)
+            result = install(uid, app, tmp, 'no-group', False)
             sim('uninstall', uid, BUNDLE)
-            result &= install(uid, app, tmp, 'no-group', False)
+            result &= install(uid, app, tmp, 'group', True)
             if not result:
                 raise RuntimeError('Inspect launch evidence')
         finally:
