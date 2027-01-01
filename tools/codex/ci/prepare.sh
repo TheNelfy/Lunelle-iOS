@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 python3 tools/codex/tests/policy.py
+python3 tools/codex/tests/environment.py
 bash tools/codex/prepare.sh
 mkdir -p evidence
 python3 tools/codex/ci/dependencies.py sources upstream evidence/sources.txt
