@@ -253,9 +253,8 @@ diff --git a/submodules/TelegramUI/Components/Chat/ChatRecentActionsController/S
 new file mode 100644
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/Chat/ChatRecentActionsController/Sources/LunelleModerationLog.swift
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,69 @@
 +import Foundation
-+import Postbox
 +import TelegramCore
 +import AccountContext
 +import SwiftSignalKit
@@ -359,3 +358,4 @@ diff --git a/submodules/TelegramUI/Sources/ChatController.swift b/submodules/Tel
                          if canViewStats {
                              items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.ChannelInfo_Stats, icon: { theme in
                                  return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Statistics"), color: theme.actionSheet.primaryTextColor)
+

@@ -17,6 +17,7 @@ def run(source, swift):
     history = (recent/'ChatRecentActionsHistoryTransition.swift').read_text()
     route = (source/'submodules/TelegramUI/Sources/ChatController.swift').read_text()
     checks = [
+        'import Postbox' not in core and 'import TelegramCore' in core,
         'ChatRecentActionsController.lunelleAllowsModeration(EnginePeer(peer))' in route,
         'currentId == peer.id' in route and 'current.id == currentId' in route,
         'ChatRecentActionsController.lunelleModeration(context: self.context, peer: EnginePeer(current))' in route,
@@ -128,4 +129,5 @@ print("\\(passed) synthetic Swift predicate checks passed")
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('source', type=Path); p.add_argument('--swift-frontend')
     a=p.parse_args(); run(a.source,a.swift_frontend)
+
 
