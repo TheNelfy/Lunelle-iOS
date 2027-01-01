@@ -162,28 +162,56 @@ public final class LunelleHistoryStore {
 
     private struct Key: Hashable { let peer: Int64; let message: Int32 }
 
+    /// A chat or row can be cleared while a Postbox transaction is waiting
+    /// to commit. Exclude it only from captures already in flight for this
+    /// account. All access to pending is serialized with the index writes.
+    private struct Pending {
+        let generation: UUID
+        var peers = Set<Int64>()
+        var messages = Set<Key>()
+    }
+    private static var pending: [UUID: Pending] = [:]
+
+    private final class Capture {
+        let id = UUID()
+
+        init(generation: UUID) {
+            let id = self.id
+            queue.async { pending[id] = Pending(generation: generation) }
+        }
+
+        deinit {
+            // Also release exclusions if the transaction never commits.
+            let id = self.id
+            queue.async { pending.removeValue(forKey: id) }
+        }
+    }
+
     /// Accept already resolved descriptions and read handles only. Never keep a
     /// message, Postbox transaction, or download request outside the sync call.
     func capture(afterCommit: (@escaping () -> Void) -> Void, _ makeDrafts: () -> [LunelleDeletionDraft]) {
         guard let generation = self.batch else { return }
+        let capture = Capture(generation: generation)
         let drafts = makeDrafts()
         guard !drafts.isEmpty else { return }
         let now = Date()
         afterCommit {
-            self.enqueue(drafts: drafts, generation: generation, date: now)
+            self.enqueue(drafts: drafts, capture: capture, date: now)
         }
     }
 
-    private func enqueue(drafts: [LunelleDeletionDraft], generation: UUID, date now: Date) {
+    private func enqueue(drafts: [LunelleDeletionDraft], capture: Capture, date now: Date) {
         Self.queue.async {
-            guard self.batch == generation else { return }
+            guard let exclusions = Self.pending.removeValue(forKey: capture.id),
+                  self.batch == exclusions.generation else { return }
             do {
                 let current = try self.readIndex()
-                var keys = Set(current.map { Key(peer: $0.peer, message: $0.message) })
+                var keys = exclusions.messages.union(current.map { Key(peer: $0.peer, message: $0.message) })
                 var added: [LunelleDeletedMessage] = []
                 var remaining = Self.maxTotalBytes
                 for draft in drafts.prefix(Self.maxEntries) {
-                    guard draft.peer != 0, draft.message > 0, draft.text.utf8.count <= 128 * 1024,
+                    guard !exclusions.peers.contains(draft.peer),
+                          draft.peer != 0, draft.message > 0, draft.text.utf8.count <= 128 * 1024,
                           (!draft.text.isEmpty || draft.kind != .text),
                           keys.insert(Key(peer: draft.peer, message: draft.message)).inserted else { continue }
                     let id = UUID()
@@ -240,10 +268,21 @@ public final class LunelleHistoryStore {
                         DispatchQueue.main.async { completion(true) }
                         return
                     }
-                    let result = try self.readIndex().filter { entry in
+                    let entries = try self.readIndex()
+                    let result = entries.filter { entry in
                         (id != nil && entry.id != id) || (peer != nil && entry.peer != peer)
                     }
                     try self.commit(result)
+                    if let generation = self.batch {
+                        let removed = entries.first { $0.id == id && (peer == nil || $0.peer == peer) }
+                        for token in Self.pending.keys where Self.pending[token]?.generation == generation {
+                            if id == nil, let peer {
+                                Self.pending[token]?.peers.insert(peer)
+                            } else if let item = removed {
+                                Self.pending[token]?.messages.insert(Key(peer: item.peer, message: item.message))
+                            }
+                        }
+                    }
                 }
                 DispatchQueue.main.async { completion(true) }
             } catch {

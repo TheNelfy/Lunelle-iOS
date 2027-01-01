@@ -62,10 +62,37 @@ import Foundation
         precondition(rows().first(where: { $0.message == 3 })?.text == "частично")
         precondition(wait { screen.remove(id: photo.id, peer: 202, completion: $0) })
         precondition(screen.media(photo) != nil)
+        var duplicateCommit: (() -> Void)?
+        store.capture(afterCommit: { duplicateCommit = $0 }) {
+            [draft(2, kind: .photo, allowed: [.png], read: { fatalError("Read a removed photo twice") }),
+             draft(6)]
+        }
         precondition(wait { screen.remove(id: photo.id, peer: 101, completion: $0) })
+        duplicateCommit?()
+        precondition(rows(101).first?.message == 6 && !rows(101).contains { $0.message == 2 })
         precondition(screen.media(photo) == nil && !manager.fileExists(atPath: url.path))
+        var staleRead = false
+        store.capture(afterCommit: { afterCommit = $0 }) {
+            [draft(8, kind: .photo, allowed: [.png], read: { staleRead = true; return png }),
+             draft(9, peer: 202)]
+        }
+        precondition(wait { isolated.setEnabled(true, completion: $0) })
+        var otherCommit: (() -> Void)?
+        isolated.capture(afterCommit: { otherCommit = $0 }) { [draft(8)] }
         precondition(wait { screen.remove(id: nil, peer: 101, completion: $0) })
+        afterCommit?()
+        otherCommit?()
+        precondition(rows(101).isEmpty && !staleRead, "A delayed transaction restored a cleared chat")
+        precondition(rows(202).map(\.message) == [9, 1] && store.enabled)
+        let otherEntries: [LunelleDeletedMessage]? = wait { isolated.entries(peer: 101, completion: $0) }
+        precondition(otherEntries?.map(\.message) == [8])
+        save([draft(10)])
+        precondition(rows(101).map(\.message) == [10])
+        precondition(wait { screen.remove(id: nil, peer: 101, completion: $0) })
+        let extra = rows(202).first!
+        precondition(wait { screen.remove(id: extra.id, peer: 202, completion: $0) })
         precondition(rows().map(\.peer) == [202] && store.enabled)
+        print("Partial purge passed: delayed row, delayed chat with media, unaffected batch peers, other account, subsequent messages")
         store.capture(afterCommit: { afterCommit = $0 }) { [draft(100)] }
         precondition(wait { screen.setEnabled(false, completion: $0) })
         precondition(wait { screen.setEnabled(true, completion: $0) })
