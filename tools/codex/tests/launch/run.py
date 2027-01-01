@@ -1,5 +1,4 @@
 """Cold launch the complete simulator build, independently of the UIKit component fixtures."""
-import json
 import os
 from pathlib import Path
 import plistlib
@@ -9,8 +8,8 @@ import sys
 import tempfile
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from select_composer_simulator import query, select
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from devices import create
 
 ARTIFACT = Path('upstream/bazel-bin/Telegram/Telegram.ipa').resolve()
 BUNDLE = 'app.lunelle.codex'
@@ -35,31 +34,18 @@ def record(message):
     print(message)
 
 
-def create():
-    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'], text=True).strip()
-    matches = json.loads(sim('runtime', 'match', 'list', '-j'))
-    names, version, runtime = select(query('devices'), query('runtimes'), query('devicetypes'), sdk, matches)
-    for name in names:
-        try:
-            uid = sim('create', 'Lunelle-Codex-Cold-Launch', name, runtime)
-        except subprocess.CalledProcessError:
-            continue
-        if not re.fullmatch(r'[A-Fa-f0-9-]{36}', uid):
-            raise RuntimeError('Unexpected simulator identifier')
-        record(f'{name} simulator iOS {version}. Full native diagnostic build. No account or API identity.')
-        return uid
-    raise RuntimeError('No compatible simulator available')
-
-
 def launch(uid, name, expected):
     sim('ui', uid, 'appearance', 'dark' if name in ('group', 'unavailable') else 'light')
     response = sim('launch', uid, BUNDLE, '-AppleLanguages', '(en)', '-AppleLocale', 'en_US')
     if not re.fullmatch(re.escape(BUNDLE) + r': \d+', response):
         raise RuntimeError('Unexpected launch result')
     image = OUTPUT/(name + '.png')
-    for pause in (5, 6, 10):
+    for pause in (8, 15, 30, 40):
         time.sleep(pause)
-        sim('io', uid, 'screenshot', image)
+        display = ['--display=1'] if 'iPhone Duo' in (OUTPUT/'startup.txt').read_text() else []
+        sim('io', uid, 'screenshot', *display, image)
+        if display and name == 'group':
+            sim('io', uid, 'screenshot', '--display=3', OUTPUT/'alternate.png', check=False)
         if subprocess.run([TEMP/'recognize', image, expected]).returncode == 0:
             # An OS fallback to the home screen or a transient launch screen
             # cannot pass OCR, and a process that already exited fails terminate.
@@ -124,7 +110,8 @@ def main():
         exe = app/info['CFBundleExecutable']
         commands = subprocess.check_output(['xcrun', 'otool', '-l', exe], text=True)
         assert re.search(r'\bplatform\s+(?:7|IOSSIMULATOR|iOSSimulator)\b', commands, re.I)
-        uid = create()
+        uid, model, version = create('Lunelle-Codex-Cold-Launch')
+        record(f'{model} simulator iOS {version}. Full native diagnostic build. No account or API identity.')
         try:
             sim('boot', uid)
             sim('bootstatus', uid, '-b')

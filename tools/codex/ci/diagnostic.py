@@ -13,12 +13,16 @@ from build_redacted import progress_bucket, ANSI
 
 cli = argparse.ArgumentParser()
 cli.add_argument('--simulator', action='store_true')
-mode = 'debug_sim_arm64' if cli.parse_args().simulator else 'release_arm64'
+cli.add_argument('--wallet', action='store_true')
+args = cli.parse_args()
+mode = 'debug_sim_arm64' if args.simulator else 'release_arm64'
 config_placeholder(src)
 assert not any('API_ID' in key or 'API_HASH' in key for key in os.environ)
 command = [sys.executable, '-u', 'build-system/Make/Make.py', '--bazelUserRoot='+os.environ['RUNNER_TEMP']+'/codex-bazel',
            'build', '--xcodeManagedCodesigning', '--configurationPath=build-input/lunelle-configuration.json',
            '--configuration='+mode, '--buildNumber='+os.environ['GITHUB_RUN_NUMBER'], '--continueOnError']
+if args.wallet:
+    command.append('--target=//third-party/wallet-engine:wallet_engine_apple_bindgen')
 last = None
 diagnostics = set()
 with subprocess.Popen(command, cwd=src, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:

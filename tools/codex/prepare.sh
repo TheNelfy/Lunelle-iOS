@@ -70,3 +70,7 @@ else
 fi
 python3 tools/release/test_release.py upstream
 python3 tools/release/prepare_release.py upstream check
+# Bump only compatible patch releases within the official wallet dependency graph.
+git -C upstream apply --check --whitespace=error-all "$GITHUB_WORKSPACE/tools/codex/audit/wallet.patch"
+git -C upstream apply --whitespace=error-all "$GITHUB_WORKSPACE/tools/codex/audit/wallet.patch"
+python3 tools/codex/audit/verify.py upstream --before-resolution

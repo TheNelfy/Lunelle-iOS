@@ -22,7 +22,10 @@ def sources(root, dest):
     if not links:
         raise SystemExit('No gitlinks checked')
     evidence = ['Telegram-iOS '+output('git', '-C', root, 'rev-parse', 'HEAD').strip(), *sorted(links)]
-    for filename in ['versions.json', 'MODULE.bazel', 'MODULE.bazel.lock']:
+    evidence.append('Pre-Bazel build inputs (resolved archive hashes in crates.txt)')
+    for filename in ['versions.json', 'MODULE.bazel', 'MODULE.bazel.lock', 'third-party/opus/opus-1.6.1.tar.gz',
+                     'third-party/wallet-engine/Cargo.Bazel.lock', 'third-party/wallet-engine/Bindgen.Cargo.Bazel.lock',
+                     'third-party/mtproto-engine/Cargo.Bazel.lock']:
         if (root/filename).is_file():
             evidence.append(hashlib.sha256((root/filename).read_bytes()).hexdigest()+'  '+filename)
     dest.write_text('\n'.join(evidence)+'\n')

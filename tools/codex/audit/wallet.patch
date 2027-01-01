@@ -1,0 +1,253 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -101,7 +101,7 @@
+ wallet_engine_crates.spec(package = "base64", repositories = ["wallet_engine_crates"], version = "=0.22.1")
+ wallet_engine_crates.spec(package = "crc", repositories = ["wallet_engine_crates"], version = "=3.4.0")
+ wallet_engine_crates.spec(package = "crypto_box", default_features = False, features = ["alloc", "salsa20", "std"], repositories = ["wallet_engine_crates"], version = "=0.9.1")
+-wallet_engine_crates.spec(package = "curve25519-dalek", repositories = ["wallet_engine_crates"], version = "=4.1.3")
++wallet_engine_crates.spec(package = "curve25519-dalek", repositories = ["wallet_engine_crates"], version = "=4.1.4")
+ wallet_engine_crates.spec(package = "ed25519-dalek", features = ["zeroize"], repositories = ["wallet_engine_crates"], version = "=2.2.0")
+ wallet_engine_crates.spec(package = "fastnum", features = ["numtraits"], repositories = ["wallet_engine_crates"], version = "0.7")
+ wallet_engine_crates.spec(package = "futures", repositories = ["wallet_engine_crates"], version = "=0.3.31")
+@@ -112,16 +112,16 @@
+ wallet_engine_crates.spec(package = "num-traits", repositories = ["wallet_engine_crates"], version = "0.2")
+ wallet_engine_crates.spec(package = "parking_lot", repositories = ["wallet_engine_crates"], version = "0.12")
+ wallet_engine_crates.spec(package = "pbkdf2", features = ["simple"], repositories = ["wallet_engine_crates"], version = "=0.12.2")
+-wallet_engine_crates.spec(package = "serde", features = ["derive"], repositories = ["wallet_engine_crates"], version = "=1.0.229")
++wallet_engine_crates.spec(package = "serde", features = ["derive"], repositories = ["wallet_engine_crates"], version = "=1.0.230")
+ wallet_engine_crates.spec(package = "serde-aux", repositories = ["wallet_engine_crates"], version = "4")
+-wallet_engine_crates.spec(package = "serde_json", repositories = ["wallet_engine_crates"], version = "=1.0.151")
++wallet_engine_crates.spec(package = "serde_json", repositories = ["wallet_engine_crates"], version = "=1.0.158")
+ wallet_engine_crates.spec(package = "sha2", repositories = ["wallet_engine_crates"], version = "=0.10.9")
+ wallet_engine_crates.spec(package = "subtle", repositories = ["wallet_engine_crates"], version = "=2.6.1")
+ wallet_engine_crates.spec(package = "thiserror", repositories = ["wallet_engine_crates"], version = "=2.0.17")
+ wallet_engine_crates.spec(package = "ton_core", features = ["serde"], repositories = ["wallet_engine_crates"], version = "=0.1.4")
+ wallet_engine_crates.spec(package = "ton_macros", repositories = ["wallet_engine_crates"], version = "0.1")
+ wallet_engine_crates.spec(package = "uniffi", repositories = ["wallet_engine_crates"], version = "=0.32.0")
+-wallet_engine_crates.spec(package = "url", repositories = ["wallet_engine_crates"], version = "=2.5.7")
++wallet_engine_crates.spec(package = "url", repositories = ["wallet_engine_crates"], version = "=2.5.9")
+ wallet_engine_crates.spec(package = "zeroize", features = ["derive"], repositories = ["wallet_engine_crates"], version = "=1.9.0")
+ wallet_engine_crates.from_specs(
+     name = "wallet_engine_crates",
+@@ -134,7 +134,7 @@
+         "x86_64-apple-ios",
+     ],
+ )
+-wallet_engine_crates.spec(package = "anyhow", repositories = ["wallet_engine_bindgen_crates"], version = "=1.0.102")
++wallet_engine_crates.spec(package = "anyhow", repositories = ["wallet_engine_bindgen_crates"], version = "=1.0.103")
+ wallet_engine_crates.spec(package = "uniffi", features = ["cli"], repositories = ["wallet_engine_bindgen_crates"], version = "=0.32.0")
+ wallet_engine_crates.from_specs(
+     name = "wallet_engine_bindgen_crates",
+diff --git a/third-party/wallet-engine/Bindgen.Cargo.Bazel.lock b/third-party/wallet-engine/Bindgen.Cargo.Bazel.lock
+--- a/third-party/wallet-engine/Bindgen.Cargo.Bazel.lock
++++ b/third-party/wallet-engine/Bindgen.Cargo.Bazel.lock
+@@ -10,9 +10,9 @@
+
+ [[package]]
+ name = "anyhow"
+-version = "1.0.102"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
++version = "1.0.103"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
+
+ [[package]]
+ name = "askama"
+@@ -359,9 +359,9 @@
+
+ [[package]]
+ name = "rustix"
+-version = "1.1.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
++version = "1.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+ dependencies = [
+  "bitflags",
+  "errno",
+@@ -402,9 +402,9 @@
+
+ [[package]]
+ name = "serde"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+ dependencies = [
+  "serde_core",
+  "serde_derive",
+@@ -412,18 +412,18 @@
+
+ [[package]]
+ name = "serde_core"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+ dependencies = [
+  "serde_derive",
+ ]
+
+ [[package]]
+ name = "serde_derive"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -432,9 +432,9 @@
+
+ [[package]]
+ name = "serde_json"
+-version = "1.0.151"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
++version = "1.0.158"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
+ dependencies = [
+  "itoa",
+  "memchr",
+diff --git a/third-party/wallet-engine/Cargo.Bazel.lock b/third-party/wallet-engine/Cargo.Bazel.lock
+--- a/third-party/wallet-engine/Cargo.Bazel.lock
++++ b/third-party/wallet-engine/Cargo.Bazel.lock
+@@ -34,9 +34,9 @@
+
+ [[package]]
+ name = "anyhow"
+-version = "1.0.102"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
++version = "1.0.103"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
+
+ [[package]]
+ name = "arrayvec"
+@@ -350,9 +350,9 @@
+
+ [[package]]
+ name = "curve25519-dalek"
+-version = "4.1.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be"
++version = "4.1.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "00ec63202285a38b173f6a32e4d8accb41002d00329bffad4e59b9f2741dc8e2"
+ dependencies = [
+  "cfg-if",
+  "cpufeatures",
+@@ -552,9 +552,9 @@
+
+ [[package]]
+ name = "form_urlencoded"
+-version = "1.2.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
++version = "1.2.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
+ dependencies = [
+  "percent-encoding",
+ ]
+@@ -1107,9 +1107,9 @@
+
+ [[package]]
+ name = "pin-project-lite"
+-version = "0.2.17"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
++version = "0.2.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+ [[package]]
+ name = "pkcs8"
+@@ -1237,9 +1237,9 @@
+
+ [[package]]
+ name = "rustix"
+-version = "1.1.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
++version = "1.1.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+ dependencies = [
+  "bitflags",
+  "errno",
+@@ -1301,9 +1301,9 @@
+
+ [[package]]
+ name = "serde"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+ dependencies = [
+  "serde_core",
+  "serde_derive",
+@@ -1333,18 +1333,18 @@
+
+ [[package]]
+ name = "serde_core"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+ dependencies = [
+  "serde_derive",
+ ]
+
+ [[package]]
+ name = "serde_derive"
+-version = "1.0.229"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -1353,9 +1353,9 @@
+
+ [[package]]
+ name = "serde_json"
+-version = "1.0.151"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
++version = "1.0.158"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
+ dependencies = [
+  "itoa",
+  "memchr",
+@@ -1804,9 +1804,9 @@
+
+ [[package]]
+ name = "url"
+-version = "2.5.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "08bc136a29a3d1758e07a9cca267be308aeebf5cfd5a10f3f67ab2097683ef5b"
++version = "2.5.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
+ dependencies = [
+  "form_urlencoded",
+  "idna",

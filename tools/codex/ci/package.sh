@@ -6,6 +6,7 @@ case "$1" in
   *) exit 2 ;;
 esac
 mkdir -p candidate
+python3 tools/codex/audit/verify.py upstream --output evidence/crates.txt
 python3 tools/release/prepare_altstore_package.py upstream/bazel-bin/Telegram/Telegram.ipa "candidate/$file"
 python3 tools/release/verify_release.py "candidate/$file" upstream/build-input/lunelle-configuration.json $flags
 python3 tools/verify_appearance.py "candidate/$file" --non-preview
