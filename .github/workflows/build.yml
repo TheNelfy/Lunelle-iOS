@@ -6,7 +6,7 @@ on:
         description: Build mode
         type: choice
         required: true
-        options: [diagnostic, connected]
+        options: [diagnostic, connected, signin]
         default: diagnostic
   push:
     branches: [features/lunelle-codex]
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   diagnostic:
-    if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex' && inputs.variant != 'connected'
+    if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex' && (github.event_name == 'push' || inputs.variant == 'diagnostic')
     runs-on: xcode-27
     timeout-minutes: 350
     steps:
@@ -49,7 +49,7 @@ jobs:
           retention-days: 2
 
   policy:
-    if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex' && github.event_name == 'workflow_dispatch' && inputs.variant == 'connected'
+    if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex' && github.event_name == 'workflow_dispatch' && (inputs.variant == 'connected' || inputs.variant == 'signin')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -68,6 +68,7 @@ jobs:
 
   connected:
     needs: policy
+    if: inputs.variant == 'connected'
     environment: lunelle-codex
     runs-on: xcode-27
     timeout-minutes: 350
@@ -108,6 +109,41 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 2
+
+  signin:
+    needs: policy
+    if: inputs.variant == 'signin'
+    environment: lunelle-codex
+    runs-on: xcode-27
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare and test before attaching the protected configuration
+        run: bash tools/codex/ci/prepare.sh
+      - name: Configure ephemeral simulator build input
+        env:
+          LUNELLE_CODEX_API_ID: ${{ secrets.LUNELLE_CODEX_API_ID }}
+          LUNELLE_CODEX_API_HASH: ${{ secrets.LUNELLE_CODEX_API_HASH }}
+        run: python3 tools/release/prepare_release.py upstream configure
+      - name: Run only the fresh welcome, phone entry and locked backup UI checks
+        run: '"$RUNNER_TEMP/lunelle-venv/bin/python" -u tools/codex/tests/signin/run.py'
+      - name: Delete ephemeral configuration
+        if: always()
+        run: rm -f upstream/build-input/lunelle-configuration.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Codex-signin
+          path: |
+            signin-evidence/result.txt
+            signin-evidence/welcome.png
+            signin-evidence/phone.png
+            signin-evidence/recovery.png
+            signin-evidence/reopened.png
+          if-no-files-found: warn
+          retention-days: 14
 
   scan:
     needs: [diagnostic, connected]
