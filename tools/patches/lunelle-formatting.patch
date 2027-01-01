@@ -1,9 +1,9 @@
 diff --git a/Tests/ComposerHarness/Tests/HarnessLunelleFormattingToolbarTests.swift b/Tests/ComposerHarness/Tests/HarnessLunelleFormattingToolbarTests.swift
 new file mode 100644
-index 00000000..bba37226
+index 00000000..87bef63a
 --- /dev/null
 +++ b/Tests/ComposerHarness/Tests/HarnessLunelleFormattingToolbarTests.swift
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,190 @@
 +import XCTest
 +import UIKit
 +import TelegramCore
@@ -66,14 +66,47 @@ index 00000000..bba37226
 +        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.bold && $0.italic }), "café")
 +    }
 +
++    // The chat applies the edit to its own state, which arrives after the
++    // UITextView selection. Wait for both copies, without repeating the tap
++    // or forcing the range back in place if the editor loses it.
++    private func requireDecorations(_ value: HarnessLegacy.Arranged, underline: Bool, strike: Bool,
++                                    file: StaticString = #filePath, line: UInt = #line) {
++        let expected = "Код"
++        let range = 0 ..< expected.utf16.count
++        var consecutive = 0
++        let limit = Date().addingTimeInterval(5)
++        repeat {
++            HarnessEngine.settle(value.root, seconds: 0.08)
++            let chat = value.host.interfaceState.interfaceState.effectiveInputState
++            let panel = value.host.panel.inputTextState
++            let matches = value.textView.selectedRange == NSRange(location: 0, length: range.count)
++                && panel.selectionRange == range && chat.selectionRange == range
++                && [chat.content, panel.content].allSatisfy { content in
++                    content.plainText == expected && HarnessLegacy.text(in: content, where: {
++                        $0.underline == underline && $0.strikethrough == strike
++                    }) == expected
++                }
++            consecutive = matches ? consecutive + 1 : 0
++            if consecutive >= 3 { return }
++        } while Date() < limit
++        let state = HarnessLegacy.content(value)
++        let underlineCount = HarnessLegacy.text(in: state, where: { $0.underline }).utf16.count
++        let strikeCount = HarnessLegacy.text(in: state, where: { $0.strikethrough }).utf16.count
++        XCTFail("Editor and chat did not agree: underline units \(underlineCount), strike units \(strikeCount), selection \(value.textView.selectedRange)", file: file, line: line)
++    }
++
 +    func testLegacyDecorationsAndCodeBlock() throws {
 +        let value = try HarnessLegacy.arrange(HarnessContent.plainText("Код"))
 +        defer { HarnessLegacy.restore(value) }
 +        HarnessLegacy.select(value, NSRange(location: 0, length: 3))
++        requireDecorations(value, underline: false, strike: false)
 +        try tap("underline", value.host, value.root)
++        requireDecorations(value, underline: true, strike: false)
 +        try tap("strikethrough", value.host, value.root)
++        requireDecorations(value, underline: true, strike: true)
 +        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.underline && $0.strikethrough }), "Код")
 +        try tap("clear", value.host, value.root)
++        requireDecorations(value, underline: false, strike: false)
 +        XCTAssertEqual(HarnessLegacy.text(in: HarnessLegacy.content(value), where: { $0.underline || $0.strikethrough }), "")
 +        try tap("code", value.host, value.root)
 +        guard case .code? = HarnessLegacy.content(value).blocks.first else {
@@ -110,6 +143,28 @@ index 00000000..bba37226
 +        _ = value.node.resignInputFirstResponder()
 +        HarnessEngine.settle(value.root)
 +        XCTAssertTrue(find("lunelle.format.toolbar", in: value.host.panel.view)?.isHidden ?? true)
++    }
++
++    func testNativeToolbarOverlappingMarksAndEmoji() throws {
++        let root = try HarnessEngine.root()
++        let host = try XCTUnwrap(root.panelHost)
++        let node = try HarnessEngine.node(host)
++        host.setInputContent(HarnessContent.plainText("🙂 Код!"))
++        HarnessEngine.settle(root)
++        _ = node.makeInputFirstResponder()
++        defer { _ = node.resignInputFirstResponder() }
++        HarnessEngine.settle(root)
++        node.selectedRange = NSRange(location: 3, length: 3)
++        HarnessEngine.settle(root)
++        try tap("underline", host, root)
++        try tap("strikethrough", host, root)
++        let marked = node.currentInputContent().content
++        XCTAssertEqual(marked.plainText, "🙂 Код!")
++        XCTAssertEqual(HarnessLegacy.text(in: marked, where: { $0.underline && $0.strikethrough }), "Код")
++        try tap("clear", host, root)
++        let cleared = node.currentInputContent().content
++        XCTAssertEqual(cleared.plainText, "🙂 Код!")
++        XCTAssertEqual(HarnessLegacy.text(in: cleared, where: { $0.underline || $0.strikethrough }), "")
 +    }
 +
 +    func testNativeToolbarPreservesHeadingAndUndoStep() throws {
