@@ -6,11 +6,14 @@ struct LunelleBackupRow: Equatable {
     let userId: Int64
     let title: String
     let savedAt: Date
-    let active: Bool
+    var active: Bool
+    var migratable = false
 }
 
 enum LunelleAccountOperation: Equatable {
-    case inspect, save, restore(Int64?), delete(Int64?)
+    case inspect, save, saveForMigration, restore(Int64?), delete(Int64?)
+
+    var isSave: Bool { self == .save || self == .saveForMigration }
 }
 
 final class LunelleAccountsViewController: UITableViewController {
@@ -19,6 +22,17 @@ final class LunelleAccountsViewController: UITableViewController {
     var perform: ((LunelleAccountOperation) -> Void)?
     private var rows: [LunelleBackupRow] = []
     private var busy = false
+    var invalidCount = 0
+    private var activeIds: Set<Int64>?
+    var cancelObservation: (() -> Void)?
+    deinit { self.cancelObservation?() }
+
+    func activeChanged(_ ids: Set<Int64>) {
+        self.activeIds = ids
+        guard self.unlocked, !self.busy else { return }
+        for i in self.rows.indices { self.rows[i].active = ids.contains(self.rows[i].key) }
+        self.tableView.reloadData()
+    }
     private var unlocked = false
     private var message: String?
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -46,6 +60,8 @@ final class LunelleAccountsViewController: UITableViewController {
 
     @objc private func lockPanel() {
         self.rows = []
+        self.invalidCount = 0
+        self.presentedViewController?.dismiss(animated: false)
         self.unlocked = false
         self.message = nil
         self.tableView.reloadData()
@@ -64,6 +80,9 @@ final class LunelleAccountsViewController: UITableViewController {
         }
         if let rows {
             self.rows = rows.sorted { $0.savedAt > $1.savedAt }
+            if let ids = self.activeIds {
+                for i in self.rows.indices { self.rows[i].active = ids.contains(self.rows[i].key) }
+            }
             self.unlocked = true
         }
         self.message = message
@@ -76,7 +95,7 @@ final class LunelleAccountsViewController: UITableViewController {
         if self.unlocked {
             if self.rows.contains(where: { !$0.active }) { result.append(.restore(nil)) }
             result.append(.inspect)
-            if !self.rows.isEmpty { result.append(.delete(nil)) }
+            if !self.rows.isEmpty || self.invalidCount > 0 { result.append(.delete(nil)) }
         } else {
             result.append(.inspect)
         }
@@ -85,7 +104,7 @@ final class LunelleAccountsViewController: UITableViewController {
 
     private func titleAndIcon(_ op: LunelleAccountOperation) -> (String, String) {
         switch op {
-        case .save: return (tr("Сохранить в Связке ключей", "Back up to Keychain"), "key.fill")
+        case .save, .saveForMigration: return (tr("Сохранить в Связке ключей", "Back up to Keychain"), "key.fill")
         case .inspect:
             return self.unlocked
                 ? (tr("Обновить список", "Refresh list"), "arrow.clockwise")
@@ -108,11 +127,14 @@ final class LunelleAccountsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == 1 {
+            if self.invalidCount > 0 {
+                return tr("Повреждённые копии пропущены. «Удалить все копии» удалит и их.", "Damaged backups were skipped. Delete all backups also removes them.")
+            }
             if self.rows.isEmpty { return tr("Копий пока нет.", "No backups yet.") }
             return tr("Нажмите на копию, чтобы восстановить её или удалить. Статус показывает вход в этот клиент.", "Tap a backup to restore or delete it. Status refers to this client.")
         }
-        let info = tr("Только для этого iPhone и этой подписи. Нужен код устройства. После удаления приложения доступ к копии может пропасть. Если Telegram завершил сеанс, войдите по номеру телефона.",
-                      "For this iPhone and signing identity only. Requires a device passcode. Removing the app may remove access. Sign in by phone if Telegram ended the session.")
+        let info = tr("Для доступа нужны та же подпись и код iPhone. После переустановки копия может быть недоступна. Если Telegram завершил сеанс, войдите по номеру телефона.",
+                      "Requires the same signing identity and a device passcode. Removing the app may remove access. Sign in by phone if Telegram ended the session.")
         return self.message.map { $0 + "\n\n" + info } ?? info
     }
 
@@ -139,7 +161,8 @@ final class LunelleAccountsViewController: UITableViewController {
             date.dateStyle = .medium
             date.timeStyle = .short
             let status = item.active ? tr("Выполнен вход", "Signed in") : tr("Нет в приложении", "Not in this app")
-            config.secondaryText = (item.title.isEmpty ? "" : "ID \(item.userId) · ") + status + "\n" + date.string(from: item.savedAt)
+            let scope = item.migratable ? tr("С переносом", "Migration allowed") : tr("Только здесь", "This iPhone only")
+            config.secondaryText = (item.title.isEmpty ? "" : "ID \(item.userId) · ") + status + "\n" + date.string(from: item.savedAt) + " · " + scope
             config.image = UIImage(systemName: item.active ? "checkmark.circle.fill" : "person.crop.circle")
             config.imageProperties.tintColor = item.active ? .systemGreen : .secondaryLabel
             cell.accessoryType = .disclosureIndicator
@@ -153,8 +176,10 @@ final class LunelleAccountsViewController: UITableViewController {
         self.tableView.deselectRow(at: indexPath, animated: true)
         guard !self.busy else { return }
         if indexPath.section == 0 {
+            guard self.actions.indices.contains(indexPath.row) else { return }
             self.confirm(self.actions[indexPath.row])
         } else {
+            guard self.rows.indices.contains(indexPath.row) else { return }
             let row = self.rows[indexPath.row]
             let prompt = UIAlertController(title: row.title.isEmpty ? "ID \(row.userId)" : row.title, message: nil, preferredStyle: .actionSheet)
             var choices: [LunelleAccountOperation] = [.delete(row.key)]
@@ -181,8 +206,17 @@ final class LunelleAccountsViewController: UITableViewController {
             detail = tr("Будут удалены только выбранные копии в Связке ключей. Входы останутся активны.", "This deletes the selected Keychain backups and leaves active sign-ins intact.")
             destructive = true
         case .save:
-            detail = tr("Сохранить активные сеансы этого клиента на устройстве? Новые копии заменят предыдущие для тех же аккаунтов.", "Save this client's active sessions on this device? This replaces prior backups of the same accounts.")
-            destructive = false
+            let title = tr("Резервная копия аккаунтов", "Back up accounts")
+            let message = tr("Сохранить активные сеансы в Связке ключей? Копии этих аккаунтов будут обновлены. Вариант с переносом разрешает iOS переносить их вместе с зашифрованной резервной копией устройства. Синхронизация через iCloud выключена.",
+                             "Save active sessions in Keychain? This replaces their earlier backups. Allow migration lets iOS move them in an encrypted device backup. iCloud Keychain sync is off.")
+            let prompt = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            prompt.addAction(UIAlertAction(title: tr("Только этот iPhone", "This iPhone only"), style: .default) { [weak self] _ in self?.start(.save) })
+            prompt.addAction(UIAlertAction(title: tr("Разрешить перенос", "Allow migration"), style: .default) { [weak self] _ in self?.start(.saveForMigration) })
+            prompt.addAction(UIAlertAction(title: tr("Отмена", "Cancel"), style: .cancel))
+            self.present(prompt, animated: true)
+            return
+        case .saveForMigration:
+            return
         case .restore:
             detail = tr("Добавить отсутствующие аккаунты из Связки ключей? Telegram проверит, действуют ли сеансы.", "Add missing accounts from Keychain? Telegram will check whether the sessions are still active.")
             destructive = false

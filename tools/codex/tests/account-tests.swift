@@ -32,6 +32,16 @@ import Foundation
         let large = save(record(packed), peer: packed)!
         precondition(large.userId == 4_294_967_306)
         let item = save(record(42))!
+        let transferable = Backup.make(record(42), peer: 42, title: "demo", owner: fixture, migration: true)!
+        precondition(transferable.migratable && !item.migratable && transferable.accountKey != item.accountKey)
+        precondition(transferable.matches(accountKey: "m-42", owner: fixture))
+        precondition(!transferable.matches(accountKey: "42", owner: fixture))
+        precondition(!item.matches(accountKey: "m-42", owner: fixture))
+        precondition(!item.matches(accountKey: "42", owner: "other"))
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(item)) as! [String: Any]
+        old.removeValue(forKey: "allowsMigration")
+        let legacy = try JSONDecoder().decode(Backup.self, from: JSONSerialization.data(withJSONObject: old))
+        precondition(!legacy.migratable && legacy.accountKey == item.accountKey)
         let restored = try JSONDecoder().decode(Backup.self, from: JSONEncoder().encode(item))
         precondition(restored.data == item.data && restored.title.count == 80)
         precondition(!restored.valid(owner: "app.lunelle.other", peer: 42))

@@ -73,11 +73,13 @@ final class LunelleAccountKeychain {
     func save(_ item: LunelleAccountBackup) throws {
         let id = item.data.peerId
         guard item.valid(owner: owner, peer: id) else { throw Failure.invalid }
-        guard let acl = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-                                                       .userPresence, nil) else { throw Failure.unavailable }
+        // Only the explicit migration action opts into normal encrypted
+        // Keychain backup semantics. Neither class enables iCloud sync.
+        let protection = item.migratable ? kSecAttrAccessibleWhenUnlocked : kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        guard let acl = SecAccessControlCreateWithFlags(nil, protection, .userPresence, nil) else { throw Failure.unavailable }
         let bytes = try JSONEncoder().encode(item)
         var match = self.query
-        match[kSecAttrAccount as String] = String(id)
+        match[kSecAttrAccount as String] = item.accountKey
         var insert = match
         insert[kSecValueData as String] = bytes
         insert[kSecAttrAccessControl as String] = acl
@@ -86,30 +88,62 @@ final class LunelleAccountKeychain {
             status = SecItemUpdate(match as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
         }
         guard status == errSecSuccess else { throw Failure.unavailable }
+        // Do not delete the previous copy until the new item is readable.
+        let restored = try self.read(label: item.accountKey)
+        guard restored.data == item.data else { throw Failure.invalid }
+        try self.erase(label: LunelleAccountBackup.key(id, migration: !item.migratable))
     }
 
-    func load(id: Int64? = nil) throws -> [LunelleAccountBackup] {
+    private func read(label: String) throws -> LunelleAccountBackup {
+        var request = self.query
+        request[kSecAttrAccount as String] = label
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        guard status == errSecSuccess, let bytes = result as? Data else { throw Failure.unavailable }
+        guard let item = try? JSONDecoder().decode(LunelleAccountBackup.self, from: bytes),
+              item.matches(accountKey: label, owner: self.owner) else { throw Failure.invalid }
+        return item
+    }
+
+    func load() throws -> (items: [LunelleAccountBackup], invalid: Int) {
+        // iOS password queries cannot reliably return all protected data at
+        // once. Enumerate attributes, then authenticate each exact account.
         var match = self.query
-        if let id { match[kSecAttrAccount as String] = String(id) }
-        match[kSecReturnData as String] = true
         match[kSecReturnAttributes as String] = true
         match[kSecMatchLimit as String] = kSecMatchLimitAll
         var result: CFTypeRef?
         let status = SecItemCopyMatching(match as CFDictionary, &result)
-        if status == errSecItemNotFound { return [] }
+        if status == errSecItemNotFound { return ([], 0) }
         guard status == errSecSuccess, let rows = result as? [[String: Any]] else { throw Failure.unavailable }
-        return try rows.map { row in
-            guard let bytes = row[kSecValueData as String] as? Data,
-                  let label = row[kSecAttrAccount as String] as? String, let key = Int64(label),
-                  let item = try? JSONDecoder().decode(LunelleAccountBackup.self, from: bytes),
-                  item.valid(owner: owner, peer: key), id == nil || id == key else { throw Failure.invalid }
-            return item
+        var items: [Int64: LunelleAccountBackup] = [:]
+        var invalid = 0
+        for row in rows {
+            guard let label = row[kSecAttrAccount as String] as? String else { invalid += 1; continue }
+            do {
+                let item = try self.read(label: label)
+                if let previous = items[item.data.peerId], previous.savedAt > item.savedAt { continue }
+                items[item.data.peerId] = item
+            } catch Failure.invalid {
+                invalid += 1
+            }
         }
+        return (Array(items.values), invalid)
     }
 
     func remove(id: Int64?) throws {
+        if let id {
+            try self.erase(label: LunelleAccountBackup.key(id, migration: false))
+            try self.erase(label: LunelleAccountBackup.key(id, migration: true))
+        } else {
+            try self.erase(label: nil)
+        }
+    }
+
+    private func erase(label: String?) throws {
         var match = self.query
-        if let id { match[kSecAttrAccount as String] = String(id) }
+        if let label { match[kSecAttrAccount as String] = label }
         let status = SecItemDelete(match as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.unavailable }
     }

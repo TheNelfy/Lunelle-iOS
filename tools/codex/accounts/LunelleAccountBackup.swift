@@ -10,6 +10,19 @@ struct LunelleAccountBackup: Codable {
     let savedAt: Date
     let title: String
     let data: AccountBackupData
+    /// nil is the initial device-bound schema. Migration must be explicitly chosen.
+    let allowsMigration: Bool?
+    var migratable: Bool { self.allowsMigration == true }
+
+    static func key(_ peer: Int64, migration: Bool) -> String {
+        return (migration ? "m-" : "") + String(peer)
+    }
+
+    var accountKey: String { Self.key(data.peerId, migration: self.migratable) }
+
+    func matches(accountKey: String, owner: String) -> Bool {
+        self.valid(owner: owner, peer: self.data.peerId) && self.accountKey == accountKey
+    }
 
     typealias Record = AccountRecord<TelegramAccountManagerTypes.Attribute>
 
@@ -36,9 +49,9 @@ struct LunelleAccountBackup: Codable {
         return snapshots.first
     }
 
-    static func make(_ record: Record, peer: Int64, title: String, owner: String, now: Date = Date()) -> Self? {
+    static func make(_ record: Record, peer: Int64, title: String, owner: String, now: Date = Date(), migration: Bool = false) -> Self? {
         guard let value = payload(record), value.peerId == peer else { return nil }
-        let item = Self(schema: 1, owner: owner, savedAt: now, title: String(title.prefix(80)), data: value)
+        let item = Self(schema: 1, owner: owner, savedAt: now, title: String(title.prefix(80)), data: value, allowsMigration: migration)
         return item.valid(owner: owner, peer: peer) ? item : nil
     }
 

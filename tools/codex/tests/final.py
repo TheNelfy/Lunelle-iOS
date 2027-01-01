@@ -36,6 +36,8 @@ def verify(load):
     assert 'class LunelleTimelineItem: ChatMessageItem' not in items
     assert 'import Postbox' not in items
     assert 'public final class LunelleHistoryBubbleView' in load('SettingsUI/Sources/LunelleHistoryBubble.swift')
+    assert 'LunelleOfflineAppDelegate' not in load('TelegramUI/Sources/LunelleIconSystem.swift')
+    assert 'Lunelle Codex' in load('Display/Source/LunelleAppearance.swift')
     print('Final overlay routes, protected storage, native login, deletion order and retained balance features verified.')
 
 if __name__ == '__main__':

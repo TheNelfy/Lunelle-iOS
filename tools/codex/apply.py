@@ -7,6 +7,7 @@ import subprocess
 from account_routes import accounts
 from history_routes import history_core, history_ui
 from timeline_routes import timeline
+from identity import identity
 
 BASE = Path(__file__).resolve().parent
 PIN = '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
@@ -27,9 +28,12 @@ class Plan:
         self.sub = root / 'submodules'
         self.edits = {}
 
+    def target(self, path):
+        return (self.sub.parent if path.startswith('Telegram/') else self.sub) / path
+
     def read(self, path):
         if path not in self.edits:
-            self.edits[path] = (self.sub/path).read_bytes().decode()
+            self.edits[path] = self.target(path).read_bytes().decode()
         return self.edits[path]
 
     def copy(self, src, destination):
@@ -53,8 +57,8 @@ class Plan:
 
     def write(self):
         for path, contents in self.edits.items():
-            (self.sub/path).parent.mkdir(parents=True, exist_ok=True)
-            (self.sub/path).write_bytes(contents.encode())
+            self.target(path).parent.mkdir(parents=True, exist_ok=True)
+            self.target(path).write_bytes(contents.encode())
 
 
 def launch(p):
@@ -122,6 +126,7 @@ def prepare(root):
     history_core(p)
     history_ui(p, MENU)
     timeline(p)
+    identity(p, MENU)
     return p
 
 

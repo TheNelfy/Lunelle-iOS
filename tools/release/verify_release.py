@@ -18,6 +18,15 @@ def verify(ipa, config, diagnostic=False):
         m=plistlib.loads(z.read(roots[0]))
         if (m.get('CFBundleDisplayName'),m.get('CFBundleIdentifier'),m.get('CFBundleShortVersionString')) != ('Lunelle Codex','app.lunelle.codex','13.5'):
             raise ValueError('Package metadata mismatch')
+        if m.get('CFBundleName') != 'Lunelle Codex':
+            raise ValueError('Unexpected bundle name')
+        for path in z.namelist():
+            if path.startswith(root) and path.endswith('.lproj/InfoPlist.strings') and path.count('/') == 3:
+                strings = plistlib.loads(z.read(path))
+                if any(strings.get(k, 'Lunelle Codex') != 'Lunelle Codex' for k in ['CFBundleName', 'CFBundleDisplayName']):
+                    raise ValueError('Localized name conflicts with Codex')
+        if not any('lunellecodex' in x.get('CFBundleURLSchemes', []) for x in m.get('CFBundleURLTypes', [])):
+            raise ValueError('Missing independent app return URL')
         scenes=m['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication']
         if not any(s.get('UISceneDelegateClassName')=='SceneDelegate' for s in scenes):
             raise ValueError('Native scene not found')
@@ -38,5 +47,5 @@ def verify(ipa, config, diagnostic=False):
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('ipa',type=Path);p.add_argument('config',type=Path);p.add_argument('--diagnostic', action='store_true');a=p.parse_args()
     try: verify(a.ipa,a.config,a.diagnostic)
-    except (ValueError,KeyError,TypeError,zipfile.BadZipFile,OSError,struct.error):
+    except (ValueError,KeyError,TypeError,zipfile.BadZipFile,OSError,struct.error,plistlib.InvalidFileException):
         raise SystemExit('Distribution IPA verification failed; no configuration values printed.') from None
