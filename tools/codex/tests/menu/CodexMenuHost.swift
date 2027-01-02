@@ -109,11 +109,21 @@ final class CodexMenuHost: UIViewController {
         menu.containerLayoutUpdated(layout, transition: .immediate)
     }
 
+    // ItemList exposes the ListView protocol, not ChatHistoryListViewBackend.
+    // Match the index assigned by the list, ignoring nodes being removed.
+    private func item(_ index: Int, in list: ListView) -> ListViewItemNode? {
+        var result: ListViewItemNode?
+        list.forEachItemNode { node in
+            if let item = node as? ListViewItemNode, item.index == index { result = item }
+        }
+        return result
+    }
+
     private func exercise(tries: Int) {
         precondition(tries > 0, "Native switches were not mounted")
         guard let node = self.menu?.displayNode as? ItemListControllerNode,
-              let toolbar = node.listNode.itemNodeAtIndex(1) as? ItemListSwitchItemNode,
-              let badge = node.listNode.itemNodeAtIndex(4) as? ItemListSwitchItemNode else {
+              let toolbar = self.item(1, in: node.listNode) as? ItemListSwitchItemNode,
+              let badge = self.item(4, in: node.listNode) as? ItemListSwitchItemNode else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.exercise(tries: tries - 1) }
             return
         }
@@ -134,7 +144,7 @@ final class CodexMenuHost: UIViewController {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
                 let index = self.args.contains("lower") ? 19 : 7
-                precondition(node.listNode.itemNodeAtIndex(index) is ItemListDisclosureItemNode)
+                precondition(self.item(index, in: node.listNode) is ItemListDisclosureItemNode)
                 self.ready()
             }
         }
