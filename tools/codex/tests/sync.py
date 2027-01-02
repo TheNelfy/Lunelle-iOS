@@ -32,7 +32,7 @@ finally:
     make.write_text(original)
 methods = re.findall(r'func (testCodex\w+)\(', (root/'submodules/TelegramCore/Tests/StateSync/LunelleDeletionTests.swift').read_text())
 methods += re.findall(r'func (testCodex\w+)\(', account_tests.read_text())
-assert len(set(methods)) >= 7
+assert len(set(methods)) >= 8
 failed = False
 for target in ['TelegramCoreTests', 'TelegramCoreTestsLeanSyncCore']:
     log = root/'bazel-testlogs/submodules/TelegramCore'/target/'test.log'

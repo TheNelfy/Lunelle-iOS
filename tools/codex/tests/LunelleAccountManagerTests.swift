@@ -10,6 +10,20 @@ import SwiftSignalKit
 final class LunelleAccountManagerTests: StateSyncTestCase {
     private let owner = "app.lunelle.codex.fixture"
 
+    func testCodexContactsRequireOptInAfterFreshRestoreAndPreserveExistingChoice() {
+        self.fixture.transaction { transaction -> Void in
+            let key = PreferencesKeys.contactsSettings
+            transaction.updatePreferencesEntry(key: key, { _ in nil })
+            lunelleInitializeRestoredContacts(transaction: transaction)
+            XCTAssertEqual(transaction.getPreferencesEntry(key: key)?.get(ContactsSettings.self)?.synchronizeContacts, false)
+            for enabled in [true, false] {
+                initializedAppSettingsAfterLogin(transaction: transaction, appVersion: "13.5", syncContacts: enabled)
+                lunelleInitializeRestoredContacts(transaction: transaction)
+                XCTAssertEqual(transaction.getPreferencesEntry(key: key)?.get(ContactsSettings.self)?.synchronizeContacts, enabled)
+            }
+        }
+    }
+
     private func backup(_ number: Int64, time: TimeInterval) throws -> LunelleAccountBackup {
         let peer = PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(number)).toInt64()
         let zero = Data(count: 256)

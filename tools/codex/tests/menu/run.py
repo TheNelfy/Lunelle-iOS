@@ -182,7 +182,7 @@ def exercise(app):
         if failures:
             raise RuntimeError('Failed screens: ' + ', '.join(sorted(failures)))
         report += ['Validated the native toolbar and badge switch callbacks.',
-                   'Toggled the four device privacy preferences in both directions in the mounted SettingsUI list.',
+                   'Toggled five privacy preferences in both directions in the mounted SettingsUI list.',
                    'CoreList: live messages, replacement by independent local rows, update, geometry and thumbnail.',
                    'Activated the photo card, checked chat-scoped history and Quick Look preview.',
                    'Verified real profile rows for a synthetic 64-bit user ID, avatar file DC, own connection DC, mismatched and saved peers.']

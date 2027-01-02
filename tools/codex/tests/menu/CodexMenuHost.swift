@@ -160,8 +160,8 @@ final class CodexMenuHost: UIViewController {
     private func exercisePrivacy(_ list: ListView, restore: Bool) {
         self.reached(restore ? "restore" : "privacy")
         let flags = LunellePrivacy.Flag.allCases
-        let switches = (21...28).compactMap { self.item($0, in: list) as? ItemListSwitchItemNode }
-        precondition(switches.count == flags.count && flags.count == 4)
+        let switches = (21...32).compactMap { self.item($0, in: list) as? ItemListSwitchItemNode }
+        precondition(switches.count == flags.count && flags.count == 5)
         for (flag, control) in zip(flags, switches) {
             let before = LunellePrivacy.isEnabled(flag)
             precondition(before == (restore ? !flag.defaultValue : flag.defaultValue))
