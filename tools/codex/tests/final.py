@@ -21,6 +21,13 @@ def verify(load):
         assert token in app, token
     phone = load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift')
     assert 'lunelle.login.recovery' in phone and 'self.account?.id' in phone
+    # The public phone and passkey routes must both reach Telegram's own
+    # engine. Never supply a fixed relying party for this independent bundle.
+    sequence = load('AuthorizationUI/Sources/AuthorizationSequenceController.swift')
+    assert 'sendAuthorizationCode(accountManager:' in sequence and 'resendAuthorizationCode(accountManager:' in sequence
+    assert 'controller.loginWithPasskey =' in sequence and 'authorizeWithPasskey(' in sequence
+    assert 'engine.auth.requestPasskeyLoginData(' in phone and 'pkDict["rpId"]' in phone
+    assert 'ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: relyingPartyIdentifier)' in phone
     layout = load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift')
     assert 'self.managedAnimationNode.isHidden = self.animationNode.isHidden' in layout
     assert 'self?.managedAnimationNode.isHidden = false' not in layout

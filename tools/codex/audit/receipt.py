@@ -102,6 +102,11 @@ def inspect(archive, report):
     check(info['CFBundleIdentifier'] == BUNDLE and info['CFBundleExecutable'] == 'Telegram', 'Unexpected bundle')
     check(info['CFBundleShortVersionString'] == '13.5', 'Unexpected Telegram version')
     check(info['CFBundleName'] == info['CFBundleDisplayName'] == 'Lunelle Codex', 'Incorrect name')
+    check(bool(info.get('NSFaceIDUsageDescription', '').strip()), 'Missing Face ID usage description')
+    schemes = {scheme for item in info.get('CFBundleURLTypes', []) for scheme in item['CFBundleURLSchemes']}
+    check('lunellecodex' in schemes, 'Missing dedicated return scheme')
+    scenes = info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication']
+    check(any(item.get('UISceneDelegateClassName') == 'SceneDelegate' for item in scenes), 'Unexpected scene')
     check(set(info['CFBundleIcons']['CFBundleAlternateIcons']) == {'LunelleInk', 'LunelleTerra', 'LunelleJade'}, 'Alternate icons')
     strings = [name for name in names if name.endswith('.lproj/InfoPlist.strings')]
     for name in strings:
@@ -110,6 +115,7 @@ def inspect(archive, report):
             check(localized.get(key, 'Lunelle Codex') == 'Lunelle Codex', 'Incorrect localized app name')
     print(f'ZIP CRC and layout OK, {len(names)} files, {len(strings)} localized InfoPlist.strings')
     print('Lunelle Codex 13.5, build', int(info['CFBundleVersion']), BUNDLE)
+    print('Native SceneDelegate, Face ID usage description and dedicated return scheme present')
     expected = {}
     for section in report.strip().split('\n\n')[1:]:
         header, *dependencies = section.splitlines()
