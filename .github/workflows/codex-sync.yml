@@ -8,6 +8,10 @@ on:
       - 'tools/codex/history/LunelleCapture.swift'
       - 'tools/codex/history/LunelleHistoryStore.swift'
       - 'tools/codex/tests/LunelleDeletionTests.swift'
+      - 'tools/codex/tests/LunelleAccountManagerTests.swift'
+      - 'tools/codex/tests/account_manager.py'
+      - 'tools/codex/accounts/LunelleAccountBackup.swift'
+      - 'tools/codex/accounts/LunelleAccountRecovery.swift'
       - 'tools/codex/tests/sync.py'
 permissions:
   contents: read

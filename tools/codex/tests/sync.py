@@ -6,10 +6,12 @@ import os
 import re
 import subprocess
 import sys
+from account_manager import prepare
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from select_composer_simulator import query, select, probe_and_choose
 
 root = Path(sys.argv[1]).resolve()
+account_tests = prepare(root)
 sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-version'], text=True).strip()
 matches = json.loads(subprocess.check_output(['xcrun', 'simctl', 'runtime', 'match', 'list', '-j'], text=True))
 name, version = probe_and_choose(*select(query('devices'), query('runtimes'), query('devicetypes'), sdk, matches))
@@ -39,7 +41,8 @@ try:
 finally:
     make.write_text(original)
 methods = re.findall(r'func (testCodex\w+)\(', (root/'submodules/TelegramCore/Tests/StateSync/LunelleDeletionTests.swift').read_text())
-assert len(methods) >= 5
+methods += re.findall(r'func (testCodex\w+)\(', account_tests.read_text())
+assert len(set(methods)) >= 7
 failed = False
 for target in ['TelegramCoreTests', 'TelegramCoreTestsLeanSyncCore']:
     log = root/'bazel-testlogs/submodules/TelegramCore'/target/'test.log'
