@@ -35,6 +35,15 @@ final class CodexSignIn: XCTestCase {
         XCTAssertTrue(number.waitForExistence(timeout: 30))
         XCTAssertTrue(app.textFields["Auth.PhoneEntry.CountryCodeField"].exists)
         self.capture("phone", in: app)
+        let contacts = app.switches["lunelle.login.contacts"]
+        XCTAssertTrue(contacts.waitForExistence(timeout: 10))
+        XCTAssertTrue(contacts.isHittable)
+        XCTAssertEqual(contacts.value as? String, "0")
+        contacts.tap()
+        XCTAssertEqual(contacts.value as? String, "1")
+        contacts.tap()
+        XCTAssertEqual(contacts.value as? String, "0")
+        print("CODEX_CONTACTS_CHOICE_OK")
         let recovery = app.buttons["lunelle.login.recovery"]
         XCTAssertTrue(recovery.waitForExistence(timeout: 10))
         XCTAssertTrue(recovery.isHittable)
@@ -47,6 +56,8 @@ final class CodexSignIn: XCTestCase {
         app.launch()
         XCTAssertTrue(number.waitForExistence(timeout: 45))
         XCTAssertTrue(recovery.waitForExistence(timeout: 10))
+        XCTAssertTrue(contacts.waitForExistence(timeout: 10))
+        XCTAssertEqual(contacts.value as? String, "0")
         self.capture("reopened", in: app)
         app.terminate()
     }

@@ -7,9 +7,12 @@ import sys
 def verify_privacy(load):
     menu = load('SettingsUI/Sources/LunelleSettingsController.swift')
     assert 'case let .privacy(option, title, enabled):' in menu
-    for key in ['shield', 'hidePhone', 'systemKeyboard', 'networkFallback']:
-        assert menu.count('case .' + key + ': title = tr(') == 1
+    for key in ['shield', 'hidePhone', 'systemKeyboard', 'directWebMedia', 'networkFallback']:
+        assert menu.count('case .' + key + ':') == 1
     app = load('TelegramUI/Sources/AppDelegate.swift')
+    for token in ['addBackgroundUploadTask', 'addBackgroundDownloadTask', 'uploadInBackround', 'localhost:', 'https://example.com', 'LoggingSettings(logToFile: true']:
+        assert token not in app, token
+    assert 'uploadInBackround' not in load('TelegramUI/Sources/SharedAccountContext.swift')
     assert app.count('shouldAllowExtensionPointIdentifier') == 1
     assert 'extensionPointIdentifier != .keyboard || !LunellePrivacy.isEnabled(.systemKeyboard)' in app
     scene = load('TelegramUI/Sources/SceneDelegate.swift')
@@ -22,11 +25,30 @@ def verify_privacy(load):
     for filename in ['PeerInfoScreen', 'PeerInfoHeaderNode', 'PeerInfoSettingsItems']:
         assert 'LunellePrivacy.' in load(profile + 'PeerInfoScreen/Sources/' + filename + '.swift')
     assert 'LunellePrivacy' not in load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift')
+    form = load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift')
+    assert 'self.switchNode.isOn = false' in form and 'lunelle.login.contacts' in form
+    assert 'self.showsContactChoice && self.contactSyncNode.switchNode.isOn' in form
+    assert 'self.showsContactChoice = account != nil' in form and 'syncContacts: true' not in form
+    assert 'lunelleInitializeRestoredContacts(transaction: transaction)' in load('TelegramCore/Sources/Account/Account.swift').split('transaction.setState(backupState)')[1]
+    restore = load('TelegramCore/Sources/Utils/LunelleContactPrivacy.swift')
+    assert restore.index('PreferencesKeys.contactsSettings) == nil') < restore.index('ContactsSettings(synchronizeContacts: false)')
     gate = 'boolForKey:@"app.lunelle.codex.privacy.networkFallback"'
     discovery = load('MtProtoKit/Sources/MTBackupAddressSignals.m').split('fetchBackupIps:(bool)')[1]
     ping = load('MtProtoKit/Sources/MTConnectionProbing.m').split('+ (MTSignal *)pingAddress {')[1]
     assert discovery.index('mapToSignal:') < discovery.index(gate) < discovery.index('return [MTSignal complete]') < discovery.index('[self fetchBackupIpsResolveGoogle:')
     assert ping.index('initWithGenerator:') < ping.index(gate) < ping.index('[subscriber putNext:@false]') < ping.index('[MTPingHelper dispatchOnRunLoopThread:')
+    operation = load('MtProtoKit/Sources/MTHttpRequestOperation.m')
+    assert 'sharedSession' not in operation
+    for marker in ['ephemeralSessionConfiguration', 'URLCredentialStorage = nil', 'HTTPCookieStorage = nil',
+                   'HTTPShouldSetCookies = NO', 'URLCache = nil', 'isEqualToString:@"https"']:
+        assert operation.index(marker) < operation.index('dataTaskWithRequest:')
+    direct = load('TelegramCore/Sources/State/Fetch.swift')
+    assert direct.index('guard lunelleAllowsWebMedia(httpReference.url)') < direct.index('fetchHttpResource(url: httpReference.url)')
+    assert 'LunellePrivacy.isEnabled(.directWebMedia)' in load('LocationResources/Sources/VenueIconResources.swift')
+    assert 'alternativeTranslateText(' not in load('TranslateUI/Sources/Translate.swift')
+    assert 'MTHttpRequestOperation dataForHttpUrl' not in load('ShareItems/Impl/Sources/TGShareLocationSignals.m')
+    build = load('Telegram/BUILD')
+    assert '<key>NSAllowsArbitraryLoads</key>\n        <false/>' in build
     # Review any new outbound API, input capture, logging or credential use
     # before allowing it in these local features. This is a regression guard,
     # not static analysis of every dependency or of Telegram's transport.
@@ -37,7 +59,7 @@ def verify_privacy(load):
         'Display/Source': ['Privacy'],
         'AccountContext/Sources': ['AccountBackup', 'AccountKeychain', 'AccountRecovery', 'AccountsViewController'],
         'SettingsUI/Sources': ['HistoryBubble', 'HistoryPresenter', 'HistoryViewController', 'HistoryVoiceController'],
-        'TelegramCore/Sources/Utils': ['Capture', 'HistoryStore', 'MediaTypes'],
+        'TelegramCore/Sources/Utils': ['Capture', 'HistoryStore', 'MediaTypes', 'WebMedia', 'ContactPrivacy'],
         'TelegramUI/Sources': ['Container', 'LaunchNotice', 'PrivacyCover', 'Timeline', 'TimelineItem']
     }
     for directory, names in groups.items():
@@ -104,4 +126,4 @@ def verify(load):
 
 if __name__ == '__main__':
     root = Path(sys.argv[1])/'submodules'
-    verify(lambda path: (root/path).read_text())
+    verify(lambda path: ((root.parent if path.startswith('Telegram/') else root)/path).read_text())

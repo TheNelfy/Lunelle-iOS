@@ -7,10 +7,16 @@ public enum LunellePrivacy {
         case hidePhone
         case shield
         case systemKeyboard
+        case directWebMedia
         case networkFallback
 
         public var key: String { "app.lunelle.codex.privacy." + self.rawValue }
-        public var defaultValue: Bool { self != .networkFallback }
+        public var defaultValue: Bool {
+            switch self {
+            case .hidePhone, .shield, .systemKeyboard: return true
+            case .directWebMedia, .networkFallback: return false
+            }
+        }
     }
 
     public static let changed = Notification.Name("app.lunelle.codex.privacy.changed")

@@ -232,6 +232,8 @@ def exercise(root, label, model, version, uid, directory):
     checkpoints = [key for key in NAMES if any('CODEX_UI_CAPTURE_'+key in line for line in lines)]
     report = [f'{model} simulator iOS {version}', 'Full configured app, no phone number or code submitted.',
               'Reached: '+', '.join(checkpoints), 'XCTest: '+('PASS' if not status and passed else 'NO PASS')]
+    if any('CODEX_CONTACTS_CHOICE_OK' in line for line in lines):
+        report.append('First-login contact sync switch starts off, toggles on and off.')
     if not passed or status:
         # Log only known categories. Never export a command, path or raw line.
         if not lines:
