@@ -18,6 +18,7 @@ for name in AccountBackupDataAttribute AccountEnvironmentAttribute AccountSortOr
   sed '/^import Postbox$/d' "$src/TelegramCore/Sources/SyncCore/SyncCore_$name.swift" > "$tmp/keychain/$name.swift"
 done
 sed '/^import TelegramCore$/d' "$src/AccountContext/Sources/LunelleAccountBackup.swift" > "$tmp/keychain/backup.swift"
+python3 "$host/scope.py" build "$src/AccountContext/Sources/LunelleAccountKeychain.swift" "$tmp/keychain/scope.swift"
 # Run the exact application icon setter from the final overlay.
 sed -e '/^import Display$/d' -e '/^import SettingsUI$/d' \
     "$src/TelegramUI/Sources/LunelleIconSystem.swift" > "$tmp/core/icon-system.swift"

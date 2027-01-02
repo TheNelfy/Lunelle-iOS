@@ -7,6 +7,7 @@ on:
       - '.github/workflows/codex-visual.yml'
       - 'tools/codex/visual/**'
       - 'tools/codex/accounts/LunelleAccountsViewController.swift'
+      - 'tools/codex/accounts/LunelleAccountKeychain.swift'
       - 'tools/codex/history/LunelleHistory*Controller.swift'
       - 'tools/codex/history/LunelleHistoryBubble.swift'
 permissions:

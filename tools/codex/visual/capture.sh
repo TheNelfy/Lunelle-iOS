@@ -122,3 +122,4 @@ for path in files:
         print(path.name, image.size)
 PY
 test "$failures" = 0
+python3 tools/codex/visual/scope.py check "$sim" "$app" "$out/keychain.txt"

@@ -211,7 +211,9 @@ private final class InlineMount: UIViewController {
     private func show() {
         guard let window else { return }
         let app = UIApplication.shared
-        if self.args.contains("privacy") {
+        if self.args.contains("keychain-scope") {
+            DispatchQueue.global(qos: .userInitiated).async { KeychainScope.run() }
+        } else if self.args.contains("privacy") {
             let accounts = LunelleAccountsViewController(russian: true, atLogin: true)
             window.rootViewController = UINavigationController(rootViewController: accounts)
             DeviceChecks.privacy(accounts) { self.finish() }
