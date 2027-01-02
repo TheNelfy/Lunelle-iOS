@@ -145,7 +145,7 @@ def exercise(app):
         display = ['--display=1'] if 'Duo' in model else []
         sim('status_bar', uid, 'override', '--time', '9:41', '--batteryLevel', '100', check=False)
         for theme in ('light', 'dark'):
-            for view in ('overview', 'lower', 'switched', 'conversation', 'attachment'):
+            for view in ('overview', 'lower', 'switched', 'privacy', 'conversation', 'attachment'):
                 if view in failures or ('overview' in failures and view in {'lower', 'switched'}) or (
                         'conversation' in failures and view == 'attachment'):
                     continue
@@ -165,6 +165,7 @@ def exercise(app):
                     # No raw app logs or account contents in artifacts.
                     reached = stage.read_text() if stage.is_file() else 'launch'
                     if reached not in ('scene', 'postbox', 'profiles', 'icons', 'mounted', 'switches', 'callbacks',
+                                       'toolbar', 'badge', 'privacy', 'restore',
                                        'host', 'seeded', 'projected', 'inserted', 'updated', 'verified', 'opened'):
                         reached = 'launch'
                     mark_failure(label, reached)
@@ -181,6 +182,7 @@ def exercise(app):
         if failures:
             raise RuntimeError('Failed screens: ' + ', '.join(sorted(failures)))
         report += ['Validated the native toolbar and badge switch callbacks.',
+                   'Toggled the four device privacy preferences in both directions in the mounted SettingsUI list.',
                    'CoreList: live messages, replacement by independent local rows, update, geometry and thumbnail.',
                    'Activated the photo card, checked chat-scoped history and Quick Look preview.',
                    'Verified real profile rows for a synthetic 64-bit user ID, avatar file DC, own connection DC, mismatched and saved peers.']

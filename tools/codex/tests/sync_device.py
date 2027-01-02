@@ -46,6 +46,13 @@ def phone(root):
     build = root / 'submodules/TelegramCore/BUILD'
     template = root / 'build-system/bazel-rules/rules_apple/apple/testing/default_runner/ios_test_runner.template.sh'
     original_target, original_runner = build.read_text(), template.read_text()
+    # Test fixture only. Enqueue a serial barrier before each timed wait,
+    # otherwise a loaded host can spend the entire sleep waiting to even
+    # schedule the preceding operation. Preserve all delays and assertions.
+    counters = root / 'submodules/TelegramCore/Tests/StateSync/MessageCounterScreensTests.swift'
+    original_counters = counters.read_text()
+    wait = '    private func wait(_ seconds: Double) {\n        Thread.sleep(forTimeInterval: seconds)'
+    assert original_counters.count(wait) == 1
     uid, model, version = create('Lunelle-Codex-Sync')
     developer = Path(f'/Applications/Xcode_{version}.app/Contents/Developer')
     env = os.environ.copy()
@@ -56,11 +63,14 @@ def phone(root):
         # XCTest process use the developer tools paired to the selected phone.
         template.write_text(launcher(original_runner, model, version, uid, developer.is_dir()))
         build.write_text(test_targets(original_target, model, version))
+        counters.write_text(original_counters.replace(wait, wait.replace('Thread.sleep', 'self.queue.sync {}\n        Thread.sleep')))
+        print('MessageCounterScreensTests: drain prior queue work before starting each timer wait', flush=True)
         subprocess.run(['xcrun', 'simctl', 'bootstatus', uid, '-b'], env=env, check=True,
                        timeout=1500, stdout=subprocess.DEVNULL)
         print(f'TelegramCore sync tests on {model}, iOS {version}, prebooted and exclusive', flush=True)
         yield
     finally:
+        counters.write_text(original_counters)
         build.write_text(original_target)
         template.write_text(original_runner)
         for action in ('shutdown', 'delete'):

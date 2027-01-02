@@ -44,7 +44,20 @@ def check(uid, original, out):
         if mode == 'reopened':
             result.unlink()
         assert not result.exists()
-        sim('launch', uid, bundle, 'keychain-scope', mode)
+        for delay in (0, 2, 5, 12):
+            if delay:
+                time.sleep(delay)
+            try:
+                sim('launch', uid, bundle, 'keychain-scope', mode)
+                break
+            except subprocess.CalledProcessError as e:
+                error = e.stderr.decode(errors='replace').lower()
+                reasons = [item for item in ('fbsopenapplicationserviceerrordomain', 'rbsrequesterrordomain',
+                           'nsposix', 'denied', 'launchd', 'no such process', 'invalid', 'untrusted',
+                           'not installed', 'not found', 'entitlement', 'refused', 'busy') if item in error]
+                print('Test launch', mode, delay, e.returncode, *reasons, flush=True)
+        else:
+            raise RuntimeError('Simulator could not launch the isolated Keychain host')
         try:
             for _ in range(120):
                 if result.is_file():
@@ -70,13 +83,15 @@ def check(uid, original, out):
     bundles = []
     with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as scratch:
         for team in ('QAABCD1234', 'QAWXYZ5678'):
-            app = Path(scratch)/(team + '.app')
+            app = Path(scratch)/team/original.name
+            app.parent.mkdir()
             shutil.copytree(original, app)
-            bundle = 'app.lunelle.codex.scope-test.' + team
+            bundle = 'app.lunelle.codex.scope-test.' + team.lower()
             info['CFBundleIdentifier'] = bundle
             (app/'Info.plist').write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
             identity = team + '.' + bundle
-            rights = {'application-identifier': identity, 'keychain-access-groups': [identity]}
+            rights = {'application-identifier': identity, 'keychain-access-groups': [identity],
+                      'com.apple.developer.team-identifier': team}
             profile = Path(scratch)/(team + '.plist')
             profile.write_bytes(plistlib.dumps(rights))
             run('codesign', '--force', '--sign', '-', '--timestamp=none', '--identifier', bundle,

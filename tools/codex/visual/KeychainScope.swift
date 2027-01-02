@@ -30,7 +30,7 @@ enum KeychainScope {
     private static func exercise(_ lines: inout [String]) throws {
         let bundles = ["QAABCD1234", "QAWXYZ5678"]
         guard let bundle = Bundle.main.bundleIdentifier,
-              let index = bundles.firstIndex(where: { bundle == "app.lunelle.codex.scope-test." + $0 })
+              let index = bundles.firstIndex(where: { bundle == "app.lunelle.codex.scope-test." + $0.lowercased() })
         else { throw Failure.unavailable }
         let group = try selectedGroup(bundle)
         guard group == bundles[index] + "." + bundle else { throw Failure.unavailable }

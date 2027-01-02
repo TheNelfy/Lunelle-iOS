@@ -97,6 +97,8 @@ wait "$rec" || true
 rec=""
 test -s "$out/history.mp4"
 capture privacy light
+capture shield light
+capture shield dark
 mkdir -p "$out/icons"
 for target in 1 2 3 0; do
   # Every launch checks the icon selected in the previous process before
@@ -115,11 +117,17 @@ from pathlib import Path
 from PIL import Image, ImageStat
 import sys
 files = list(Path(sys.argv[1]).glob('*.png'))
-assert len(files) == 13
+assert len(files) == 15
 for path in files:
     with Image.open(path) as image:
         assert min(image.size)>500 and max(image.size)>1000 and max(ImageStat.Stat(image.convert('RGB')).stddev)>10
+        if path.name.startswith('shield-'):
+            # The root view behind the non-key window is system pink.
+            rgb = image.convert('RGB').resize((100, 200))
+            assert sum(r > 220 and g < 95 and b < 145 for r, g, b in [rgb.getpixel((x, y))
+                       for x in range(100) for y in range(200)]) < 2
         print(path.name, image.size)
 PY
 test "$failures" = 0
+xcrun simctl terminate "$sim" "$bundle" >/dev/null 2>&1 || true
 python3 tools/codex/visual/scope.py check "$sim" "$app" "$out/keychain.txt"

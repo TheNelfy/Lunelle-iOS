@@ -183,6 +183,7 @@ private final class InlineMount: UIViewController {
 
 @objc(CaptureScene) final class CaptureScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private let cover = LunellePrivacyCover()
     private let args = ProcessInfo.processInfo.arguments
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
@@ -211,7 +212,35 @@ private final class InlineMount: UIViewController {
     private func show() {
         guard let window else { return }
         let app = UIApplication.shared
-        if self.args.contains("keychain-scope") {
+        if self.args.contains("shield") {
+            guard let scene = window.windowScene, let delegate = app.delegate as? CaptureDelegate else {
+                preconditionFailure("Missing simulator scene")
+            }
+            let other = UIApplication.ExtensionPointIdentifier(rawValue: "app.lunelle.test")
+            for value in [false, true] {
+                LunellePrivacy.set(.systemKeyboard, value)
+                precondition(delegate.application(app, shouldAllowExtensionPointIdentifier: .keyboard) == !value)
+                precondition(delegate.application(app, shouldAllowExtensionPointIdentifier: other))
+            }
+            window.rootViewController?.view.backgroundColor = .systemPink
+            LunellePrivacy.set(.shield, false)
+            self.cover.show(in: scene)
+            precondition(self.cover.window == nil)
+            LunellePrivacy.set(.shield, true)
+            self.cover.show(in: scene)
+            guard let first = self.cover.window else { preconditionFailure("No shield") }
+            self.cover.show(in: scene)
+            precondition(self.cover.window === first && window.isKeyWindow)
+            self.cover.hide()
+            precondition(first.isHidden && self.cover.window == nil && window.isKeyWindow)
+            self.cover.show(in: scene)
+            self.finish {
+                guard let shown = self.cover.window else { preconditionFailure("Shield disappeared") }
+                precondition(window.isKeyWindow && !shown.isKeyWindow && !shown.isHidden)
+                precondition(shown.isOpaque && !shown.isUserInteractionEnabled && shown.bounds == window.bounds)
+                precondition(shown.windowLevel.rawValue > window.windowLevel.rawValue)
+            }
+        } else if self.args.contains("keychain-scope") {
             DispatchQueue.global(qos: .userInitiated).async { KeychainScope.run() }
         } else if self.args.contains("privacy") {
             let accounts = LunelleAccountsViewController(russian: true, atLogin: true)

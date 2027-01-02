@@ -8,6 +8,7 @@ from account_routes import accounts
 from history_routes import history_core, history_ui
 from timeline_routes import timeline
 from identity import identity
+from privacy_routes import privacy
 
 BASE = Path(__file__).resolve().parent
 PIN = '4334a025cfdfcbf10ed5d98d5f07914797e7c19f'
@@ -127,6 +128,7 @@ def prepare(root):
     history_ui(p, MENU)
     timeline(p)
     identity(p, MENU)
+    privacy(p, MENU)
     return p
 
 

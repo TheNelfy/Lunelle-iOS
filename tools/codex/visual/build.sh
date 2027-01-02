@@ -11,6 +11,7 @@ swift=(xcrun --sdk iphonesimulator swiftc -swift-version 5 -target arm64-apple-i
 # Standalone host: the exact generated UIKit views and store share a module.
 # Strip only imports of modules compiled into the host. No changes to production.
 for file in "$src"/SettingsUI/Sources/LunelleHistory{ViewController,Bubble,VoiceController}.swift \
+            "$src"/TelegramUI/Sources/LunellePrivacyCover.swift \
             "$src"/SettingsUI/Sources/Themes/LunelleAppearancePanel.swift; do
   sed -e '/^import TelegramCore$/d' -e '/^import Display$/d' "$file" > "$tmp/core/$(basename "$file")"
 done
@@ -25,7 +26,11 @@ sed -e '/^import Display$/d' -e '/^import SettingsUI$/d' \
 binding="$src/OpusBinding"
 cp "$binding/PublicHeaders/OpusBinding/OggOpusReader.h" "$tmp/"
 echo 'module OpusBinding { header "OggOpusReader.h" export * }' > "$tmp/module.modulemap"
-views=("$host/Host.swift" "$host/DeviceChecks.swift" "$tmp"/core/*.swift "$src"/TelegramCore/Sources/Utils/Lunelle{MediaTypes,HistoryStore}.swift
+sed -n '/^    func application(_ application: UIApplication, shouldAllowExtensionPointIdentifier /,/^    }$/p' "$src/TelegramUI/Sources/AppDelegate.swift" > "$tmp/keyboard.swift"
+test "$(wc -l < "$tmp/keyboard.swift")" -eq 3
+sed -e "/^@main final class CaptureDelegate/r $tmp/keyboard.swift" "$host/Host.swift" > "$tmp/core/Host.swift"
+views=("$host/DeviceChecks.swift" "$tmp"/core/*.swift "$src"/TelegramCore/Sources/Utils/Lunelle{MediaTypes,HistoryStore}.swift
+    "$src/Display/Source/LunellePrivacy.swift"
     "$tmp"/keychain/*.swift "$src/AccountContext/Sources/LunelleAccountKeychain.swift" tools/codex/tests/records.swift
     "$src"/TelegramUI/Sources/Lunelle{Container,LaunchNotice}.swift
     "$src/AccountContext/Sources/LunelleAccountsViewController.swift"

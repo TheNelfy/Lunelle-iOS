@@ -6,7 +6,7 @@ import plistlib
 import re
 import subprocess
 import tempfile
-import time
+from connections import Observation, seeds
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -92,11 +92,13 @@ def verify_resigned(root, uid, version, directory):
 
     def screen(tmp, bundle, name, binding, expected=None):
         note(name + ' · launching')
-        sim('launch', uid, bundle, '-AppleLanguages', '(en)', '-AppleLocale', 'en_US')
+        known = seeds(root)
+        launch = sim('launch', uid, bundle, '-AppleLanguages', '(en)', '-AppleLocale', 'en_US')
+        observation = Observation(bundle, launch, known)
         matches = []
         try:
-            for delay in (6, 8, 12, 20, 35):
-                time.sleep(delay)
+            for delay in (12, 8, 15, 20, 35):
+                observation.wait(delay)
                 capture = tmp/f'{name}-{delay}.png'
                 sim('io', uid, 'screenshot', capture)
                 with Image.open(capture) as image:
@@ -116,6 +118,7 @@ def verify_resigned(root, uid, version, directory):
                 note(name + ' · best login-screen match ' + str(max(matches)) + '%')
                 raise RuntimeError('No matching login UI after re-signing')
         finally:
+            note(observation.summary())
             sim('terminate', uid, bundle)
         observed = binding.read_text() if binding.is_file() else None
         if observed not in ('private', 'group.' + bundle) or (expected and observed != expected):

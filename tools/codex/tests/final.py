@@ -3,7 +3,56 @@ from pathlib import Path
 import re
 import sys
 
+
+def verify_privacy(load):
+    menu = load('SettingsUI/Sources/LunelleSettingsController.swift')
+    assert 'case let .privacy(option, title, enabled):' in menu
+    for key in ['shield', 'hidePhone', 'systemKeyboard', 'networkFallback']:
+        assert menu.count('case .' + key + ': title = tr(') == 1
+    app = load('TelegramUI/Sources/AppDelegate.swift')
+    assert app.count('shouldAllowExtensionPointIdentifier') == 1
+    assert 'extensionPointIdentifier != .keyboard || !LunellePrivacy.isEnabled(.systemKeyboard)' in app
+    scene = load('TelegramUI/Sources/SceneDelegate.swift')
+    for event, operation in [('sceneWillResignActive', 'show'), ('sceneDidEnterBackground', 'show'),
+                             ('sceneDidBecomeActive', 'hide'), ('sceneDidDisconnect', 'hide')]:
+        assert 'privacyCover.' + operation + '(' in scene.split('func ' + event + '(')[1].split('\n    }')[0]
+    profile = 'TelegramUI/Components/PeerInfo/'
+    for filename in ['SettingsScreenComponent', 'SettingsHeaderTaps', 'SettingsRowViews']:
+        assert 'LunellePrivacy.' in load(profile + 'ProfileScreen/Sources/Settings/' + filename + '.swift')
+    for filename in ['PeerInfoScreen', 'PeerInfoHeaderNode', 'PeerInfoSettingsItems']:
+        assert 'LunellePrivacy.' in load(profile + 'PeerInfoScreen/Sources/' + filename + '.swift')
+    assert 'LunellePrivacy' not in load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift')
+    gate = 'boolForKey:@"app.lunelle.codex.privacy.networkFallback"'
+    discovery = load('MtProtoKit/Sources/MTBackupAddressSignals.m').split('fetchBackupIps:(bool)')[1]
+    ping = load('MtProtoKit/Sources/MTConnectionProbing.m').split('+ (MTSignal *)pingAddress {')[1]
+    assert discovery.index('mapToSignal:') < discovery.index(gate) < discovery.index('return [MTSignal complete]') < discovery.index('[self fetchBackupIpsResolveGoogle:')
+    assert ping.index('initWithGenerator:') < ping.index(gate) < ping.index('[subscriber putNext:@false]') < ping.index('[MTPingHelper dispatchOnRunLoopThread:')
+    # Review any new outbound API, input capture, logging or credential use
+    # before allowing it in these local features. This is a regression guard,
+    # not static analysis of every dependency or of Telegram's transport.
+    restricted = re.compile(r'\b(?:URLSession\w*|NSURLConnection|NWConnection|CFStream\w*|WKWebView|UIPasteboard|'
+                            r'UIKeyInput|UIInputViewController|CGEventTap\w*|IOHID\w*|sendEvent|'
+                            r'dlopen|dlsym|socket|sendto|NSLog|print|debugPrint|os_log|Logger)\b|\bconnect\s*\(|https?://')
+    groups = {
+        'Display/Source': ['Privacy'],
+        'AccountContext/Sources': ['AccountBackup', 'AccountKeychain', 'AccountRecovery', 'AccountsViewController'],
+        'SettingsUI/Sources': ['HistoryBubble', 'HistoryPresenter', 'HistoryViewController', 'HistoryVoiceController'],
+        'TelegramCore/Sources/Utils': ['Capture', 'HistoryStore', 'MediaTypes'],
+        'TelegramUI/Sources': ['Container', 'LaunchNotice', 'PrivacyCover', 'Timeline', 'TimelineItem']
+    }
+    for directory, names in groups.items():
+        for name in names:
+            code = load(directory + '/Lunelle' + name + '.swift')
+            if name == 'HistoryVoiceController':
+                code = code.replace('self.engine.connect(self.player, to: self.engine.mainMixerNode,', '')
+            assert not restricted.search(code), name
+            if name != 'AccountKeychain':
+                assert 'SecItem' not in code, name
+    print('Privacy defaults wired to the native menu, scene, settings views, keyboard and both Google fallbacks.')
+
+
 def verify(load):
+    verify_privacy(load)
     menu = load('SettingsUI/Sources/LunelleSettingsController.swift')
     for token in ['let missing = tr(', 'let premiumDisabled = PremiumConfiguration.', 'case let .archive(',
                   'case let .deviceSessions(', 'case let .accountAsset(', 'case let .accountPicker(',

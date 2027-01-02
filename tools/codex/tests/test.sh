@@ -6,6 +6,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 swiftc -warnings-as-errors "$tools/launch/LunelleContainer.swift" "$tools/tests/container.swift" -o "$tmp/launch"
 "$tmp/launch"
+swiftc -warnings-as-errors "$tools/privacy/LunellePrivacy.swift" "$tools/tests/privacy.swift" -o "$tmp/privacy"
+"$tmp/privacy"
+python3 "$tools/tests/signin/connections.py" "$src"
 for name in AccountBackupDataAttribute AccountEnvironmentAttribute AccountSortOrderAttribute; do
   sed '/^import Postbox$/d' "$src/submodules/TelegramCore/Sources/SyncCore/SyncCore_$name.swift" > "$tmp/$name.swift"
 done

@@ -132,20 +132,48 @@ final class CodexMenuHost: UIViewController {
         if LunellePreferences.formattingToolbarEnabled == next { precondition(toolbar.accessibilityActivate()) }
         if LunelleAppearance.badgeEnabled != next { precondition(badge.accessibilityActivate()) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            self.reached("toolbar")
             precondition(LunellePreferences.formattingToolbarEnabled != next)
+            self.reached("badge")
             precondition(LunelleAppearance.badgeEnabled == next)
             self.reached("callbacks")
-            if self.args.contains("lower") {
-                let scroll = ListViewScrollToItem(index: 11, position: .top(0.0), animated: false,
+            let privacy = self.args.contains("privacy")
+            if self.args.contains("lower") || privacy {
+                let scroll = ListViewScrollToItem(index: privacy ? 22 : 11, position: .top(0.0), animated: false,
                                                   curve: .Default(duration: nil), directionHint: .Down)
                 node.listNode.transaction(deleteIndices: [], insertIndicesAndItems: [], updateIndicesAndItems: [],
                     options: [.Synchronous, .LowLatency], scrollToItem: scroll,
                     updateSizeAndInsets: nil, stationaryItemRange: nil, updateOpaqueState: nil)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
+                if privacy {
+                    self.exercisePrivacy(node.listNode, restore: false)
+                    return
+                }
                 let index = self.args.contains("lower") ? 19 : 7
                 precondition(self.item(index, in: node.listNode) is ItemListDisclosureItemNode)
                 self.ready()
+            }
+        }
+    }
+
+    private func exercisePrivacy(_ list: ListView, restore: Bool) {
+        self.reached(restore ? "restore" : "privacy")
+        let flags = LunellePrivacy.Flag.allCases
+        let switches = (21...28).compactMap { self.item($0, in: list) as? ItemListSwitchItemNode }
+        precondition(switches.count == flags.count && flags.count == 4)
+        for (flag, control) in zip(flags, switches) {
+            let before = LunellePrivacy.isEnabled(flag)
+            precondition(before == (restore ? !flag.defaultValue : flag.defaultValue))
+            precondition(control.accessibilityActivate())
+            precondition(LunellePrivacy.isEnabled(flag) != before)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+            if restore {
+                for flag in flags { precondition(LunellePrivacy.isEnabled(flag) == flag.defaultValue) }
+                self.ready()
+            } else {
+                self.exercisePrivacy(list, restore: true)
             }
         }
     }
