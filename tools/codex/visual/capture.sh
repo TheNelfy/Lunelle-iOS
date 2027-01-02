@@ -56,8 +56,12 @@ capture() {
   xcrun simctl io "$sim" screenshot $display "$out/$mode-$theme.png"
   if [[ "$mode" = privacy || "$mode" = setIcon ]]; then
     test -s "$system"
-    cat "$system" | tee -a "$out/system.txt"
-    if ! grep -q '^PASS ' "$system"; then failures=1; fi
+    tee -a "$out/system.txt" < "$system"
+    if [[ "$mode" = setIcon && "$*" != *"read-only"* ]]; then
+      if ! grep -Eq '^(REQUEST|PASS) ' "$system"; then failures=1; fi
+    elif ! grep -q '^PASS ' "$system"; then
+      failures=1
+    fi
   fi
   if [[ "$mode" = inline ]]; then
     cp "$checks" "$out/inline-$theme.txt"
@@ -102,7 +106,10 @@ for target in 1 2 3 0; do
   xcrun simctl terminate "$sim" "$bundle"
   sleep 2
   xcrun simctl io "$sim" screenshot $display "$out/icons/home-$target.png"
+  capture setIcon light "target-$target" read-only
+  mv "$out/setIcon-light.png" "$out/icons/reopened-$target.png"
 done
+test "$(grep -c '^PASS .* confirmed on relaunch:' "$out/system.txt")" = 4
 "$RUNNER_TEMP/lunelle-venv/bin/python" - "$out" <<'PY'
 from pathlib import Path
 from PIL import Image, ImageStat

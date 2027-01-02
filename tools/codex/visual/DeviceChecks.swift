@@ -57,10 +57,20 @@ import UIKit
         }
         let step = "\(previous) -> \(target)"
         guard app.supportsAlternateIcons else { return finish("FAIL \(step) unsupported on this simulator") }
+        if args.contains("read-only") {
+            // Read the system value in a new app process. This path cannot
+            // call the setter, including for the final return to the primary.
+            guard app.alternateIconName == names[target] else {
+                return finish("FAIL \(step) not persisted by iOS")
+            }
+            return finish("PASS \(step) confirmed on relaunch: " + (names[target] ?? "primary"))
+        }
         guard app.alternateIconName == names[previous] else { return finish("FAIL \(step) initial icon after relaunch") }
+        var requested = false
         // The same whitelist and system callback used by the native AppDelegate.
         LunelleIconSystem.set("Unregistered", application: app) { allowed in
             precondition(!allowed && app.alternateIconName == names[previous])
+            requested = true
             LunelleIconSystem.set(names[target], application: app) { success in
                 guard success else { return finish("FAIL \(step) system refused request") }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -69,6 +79,10 @@ import UIKit
                 }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { finish("FAIL \(step) timed out") }
+        // SpringBoard can keep the completion pending until the user dismisses
+        // its system confirmation. A request alone is never a passing result.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            finish(requested ? "REQUEST \(step) callback pending, check on relaunch" : "FAIL \(step) did not submit")
+        }
     }
 }
