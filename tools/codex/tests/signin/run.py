@@ -234,6 +234,8 @@ def exercise(root, label, model, version, uid, directory):
               'Reached: '+', '.join(checkpoints), 'XCTest: '+('PASS' if not status and passed else 'NO PASS')]
     if any('CODEX_CONTACTS_CHOICE_OK' in line for line in lines):
         report.append('First-login contact sync switch starts off, toggles on and off.')
+    if any('CODEX_FOREGROUND_OK' in line for line in lines):
+        report.append('Phone entry, contact switch and recovery remain usable after Home and a foreground return.')
     if not passed or status:
         # Log only known categories. Never export a command, path or raw line.
         if not lines:

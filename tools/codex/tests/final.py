@@ -25,6 +25,10 @@ def verify_privacy(load):
     for filename in ['PeerInfoScreen', 'PeerInfoHeaderNode', 'PeerInfoSettingsItems']:
         assert 'LunellePrivacy.' in load(profile + 'PeerInfoScreen/Sources/' + filename + '.swift')
     assert 'LunellePrivacy' not in load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift')
+    auth = load('TelegramCore/Sources/Authorization.swift')
+    assert 'NSUbiquitousKeyValueStore' not in auth and 'cloudValue' not in auth
+    assert 'transaction.setStoredLoginTokens(tokens)' in auth and 'transaction.getStoredLoginTokens()' in auth
+    assert 'if disableAuthTokens {' in auth
     form = load('AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift')
     assert 'self.switchNode.isOn = false' in form and 'lunelle.login.contacts' in form
     assert 'self.showsContactChoice && self.contactSyncNode.switchNode.isOn' in form

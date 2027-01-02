@@ -35,6 +35,7 @@ def privacy(p, menu):
                             strongSelf.switchNode.setOn(item.value, animated: animated)''')
     phone(p)
     contacts(p)
+    local_login(p)
     diagnostics(p, app)
     external_media(p)
     network(p)
@@ -96,6 +97,17 @@ def contacts(p):
     p.replace(account, '                            transaction.setState(backupState)',
               '''                            transaction.setState(backupState)
                             lunelleInitializeRestoredContacts(transaction: transaction)''')
+
+
+def local_login(p):
+    # Avoid an implicit cross-install login-token store even if a re-signer
+    # adds iCloud KVS. Keep the bounded, application-local AccountManager
+    # path used by Telegram's own authorization and code retry logic.
+    auth = 'TelegramCore/Sources/Authorization.swift'
+    p.section(auth, '        var cloudValue: [Data] = []', '        tokens.insert(token, at: 0)', '')
+    p.section(auth, '        NSUbiquitousKeyValueStore.default.set(', '        transaction.setStoredLoginTokens(tokens)', '')
+    p.section(auth, '    var cloudValue: [Data] = []', '    return accountManager.transaction { transaction -> [Data] in', '')
+    p.section(auth, '        for data in cloudValue {', '        if disableAuthTokens {', '')
 
 
 def diagnostics(p, app):
