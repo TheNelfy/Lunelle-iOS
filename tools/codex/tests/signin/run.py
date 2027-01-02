@@ -14,12 +14,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devices import targets
 from select_composer_simulator import query, select, probe_and_choose
-from release.build_redacted import progress_bucket
+from release.build_redacted import progress_bucket, note_failure
 from release.prepare_release import CONFIG, checked_pair
 
 TEST = 'testFreshPhoneFormAndLockedRecovery'
 NAMES = ('welcome', 'phone', 'recovery', 'reopened')
 OUT = Path('signin-evidence')
+PHONE_TOOLS = Path('/Applications/Xcode_27.2.app/Contents/Developer')
+
+
+def boot_phone(uid, version, primary):
+    # Boot outside Bazel's test timeout. A cold start on the shared macOS
+    # runner can take ten minutes or more, especially with a second device.
+    name = 'BAZEL_TEST_' + primary[0] + '_' + primary[1]
+    for devices in query('devices')['devices'].values():
+        for device in devices:
+            if device.get('name') == name and device.get('state') == 'Booted':
+                subprocess.run(['xcrun', 'simctl', 'shutdown', device['udid']], capture_output=True, timeout=180)
+    env = os.environ.copy()
+    if version == '27.2' and PHONE_TOOLS.is_dir():
+        env['DEVELOPER_DIR'] = str(PHONE_TOOLS)
+    print('Preparing the iPhone 15 runtime before XCTest.', flush=True)
+    try:
+        result = subprocess.run(['xcrun', 'simctl', 'bootstatus', uid, '-b'],
+                                env=env, capture_output=True, timeout=1500)
+    except subprocess.TimeoutExpired:
+        raise SystemExit('Cold boot timed out before the iPhone test.') from None
+    # Some simctl versions report a nonzero status for an already booted phone.
+    if result.returncode:
+        state = query('devices')['devices']
+        if not any(d['udid'] == uid and d['state'] == 'Booted' for rows in state.values() for d in rows):
+            raise SystemExit('Could not boot the iPhone 15 test runtime.')
+    print('iPhone 15 boot complete.', flush=True)
 
 
 def extra_phone():
@@ -63,10 +89,25 @@ swift_library(
         if uid:
             script = root/'Telegram/codex-test-device.sh'
             with script.open('x') as stream:
-                stream.write(f'#!/bin/bash\nset -euo pipefail\nxcrun simctl bootstatus {uid} -b >&2\necho {uid}\n')
+                stream.write(f'#!/bin/bash\nset -euo pipefail\necho {uid}\n')
             script.chmod(0o755)
             code += 'sh_binary(name = "CodexTestDevice", srcs = ["codex-test-device.sh"])\n'
             creator = '    create_simulator_action = ":CodexTestDevice",\n'
+            if version == '27.2' and PHONE_TOOLS.is_dir():
+                # The app, libraries and test are still compiled by pinned
+                # Xcode 27.1. Only the second test process uses the developer
+                # tools matched to iOS 27.2, just like our direct simctl tests.
+                template = root/'build-system/bazel-rules/rules_apple/apple/testing/default_runner/ios_test_runner.template.sh'
+                body = template.read_text()
+                anchor = 'test_exit_code=0\ncmd=('
+                if body.count(anchor) != 1:
+                    raise ValueError('Unexpected upstream XCTest launcher')
+                before = '''if [[ "%(device_type)s" = "iPhone 15" && "%(os_version)s" = "27.2" ]]; then
+  export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+  unset XCODE_VERSION_OVERRIDE SDKROOT
+fi
+'''
+                template.write_text(body.replace(anchor, before + anchor))
         code += f'''
 ios_test_runner(
     name = "{label}Runner",
@@ -79,6 +120,7 @@ ios_ui_test(
     minimum_os_version = minimum_os_version,
     env = {{"REUSE_GLOBAL_SIMULATOR": "1"}},
     size = "large",
+    timeout = "eternal",
     runner = ":{label}Runner",
     test_host = ":Telegram",
     deps = [":CodexSignInLib"],
@@ -154,6 +196,8 @@ def run(root):
         for label, (device, runtime, uid) in plans.items():
             directory = OUT/'iphone15' if uid else OUT
             directory.mkdir()
+            if uid:
+                boot_phone(uid, runtime, (model, version))
             outcomes.append(exercise(root, label, device, runtime, uid, directory))
         if not all(outcomes):
             raise SystemExit('Incomplete full client sign-in test')
@@ -169,8 +213,10 @@ def exercise(root, label, model, version, uid, directory):
                '--bazelUserRoot='+os.environ['RUNNER_TEMP']+'/codex-ui', 'test',
                '--xcodeManagedCodesigning', '--configurationPath='+CONFIG, '--target=//Telegram:'+label+'Tests']
     last = None
+    failures = set()
     with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
         for raw in proc.stdout:
+            note_failure(raw, failures)
             progress = progress_bucket(raw)
             if progress is not None and progress != last:
                 print('Build progress', progress, '%', flush=True)
@@ -183,6 +229,24 @@ def exercise(root, label, model, version, uid, directory):
     checkpoints = [key for key in NAMES if any('CODEX_UI_CAPTURE_'+key in line for line in lines)]
     report = [f'{model} simulator iOS {version}', 'Full configured app, no phone number or code submitted.',
               'Reached: '+', '.join(checkpoints), 'XCTest: '+('PASS' if not status and passed else 'NO PASS')]
+    if not passed or status:
+        # Log only known categories. Never export a command, path or raw line.
+        if not lines:
+            failures.add('test log absent')
+        for phrase, category in (
+            ('Unable to find a destination', 'destination unavailable'),
+            ('not a valid device', 'invalid destination'),
+            ('Failed to boot', 'simulator boot failed'),
+            ('Failed to install', 'installation failed'),
+            ('Timed out', 'timeout'), ('TIMEOUT', 'timeout'),
+            ('Failed to launch', 'launch failed'),
+            ('Test Suite', 'XCTest suite started'),
+            ('test runner exited', 'runner terminated'),
+            ('Testing failed', 'xcodebuild failure'),
+        ):
+            if any(phrase in line for line in lines):
+                failures.add(category)
+        report.append('Diagnostic categories: ' + (', '.join(sorted(failures)) or 'unclassified'))
     for line in lines:
         match = re.search(r'CodexSignIn\.swift:(\d{1,4}): error:', line)
         if match:
