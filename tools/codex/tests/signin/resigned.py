@@ -23,6 +23,11 @@ def comparison_image(image):
 
 
 def similarity(image, reference):
+    # XCUIApplication crops to whole app pixels, while simctl captures the
+    # display. The iPhone 15 reports 1178x2556 and 1179x2556 respectively.
+    # Reject other geometries before normalizing this one-pixel difference.
+    if max(abs(x - y) for x, y in zip(image.size, reference.size)) > 1:
+        return 0.0
     a, b = map(comparison_image, (image, reference))
     foreground = sum(sum(ImageStat.Stat(ImageChops.invert(i)).sum) for i in (a, b))
     return 1.0 - sum(ImageStat.Stat(ImageChops.difference(a, b)).sum) / foreground if foreground else 0
@@ -98,8 +103,7 @@ def verify_resigned(root, uid, version, directory):
                     scores = []
                     for target in ('welcome', 'phone', 'reopened'):
                         with Image.open(directory/(target + '.png')) as reference:
-                            if image.size == reference.size:
-                                scores.append((similarity(image, reference), target))
+                            scores.append((similarity(image, reference), target))
                     score, view = max(scores, default=(0.0, 'unrecognized'))
                     matches.append(round(score * 100))
                     if score < 0.88:
