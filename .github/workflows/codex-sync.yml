@@ -13,13 +13,14 @@ on:
       - 'tools/codex/accounts/LunelleAccountBackup.swift'
       - 'tools/codex/accounts/LunelleAccountRecovery.swift'
       - 'tools/codex/tests/sync.py'
+      - 'tools/codex/tests/sync_device.py'
 permissions:
   contents: read
 jobs:
   replay:
     if: github.repository == 'TheNelfy/Lunelle-iOS' && github.event.repository.private == false && github.ref == 'refs/heads/features/lunelle-codex'
     runs-on: xcode-27
-    timeout-minutes: 300
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
