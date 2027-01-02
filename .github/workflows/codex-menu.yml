@@ -22,9 +22,9 @@ jobs:
           set -euo pipefail
           bash tools/codex/ci/prepare.sh
           python3 tools/codex/tests/menu/run.py prepare
-      - name: Compile the production ItemList in the offline test host
+      - name: Compile the production settings and chat list in the offline test host
         run: python3 -u tools/codex/ci/diagnostic.py --simulator --menu
-      - name: Check native profile data, settings controls and both appearances
+      - name: Check profiles, settings, deleted rows and Quick Look in both appearances
         run: '"$RUNNER_TEMP/lunelle-venv/bin/python" -u tools/codex/tests/menu/run.py capture'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

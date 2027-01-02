@@ -1,8 +1,9 @@
-"""Mount Lunelle's actual ItemList in the upstream offline ComposerHarness."""
+"""Mount the production ItemList and CoreList in the upstream offline ComposerHarness."""
 import argparse
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -42,6 +43,12 @@ def prepare(root):
                 }
             }, getAlternateIconName: { UIApplication.shared.alternateIconName }''')
     replace(account / 'HarnessSharedAccountContext.swift', 'import Foundation\n', 'import Foundation\nimport UIKit\n')
+    replace(account / 'HarnessSharedAccountContext.swift', 'presentNativeController: { _ in },',
+            '''presentNativeController: { controller in
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .flatMap { $0.windows }.first(where: { $0.isKeyWindow })?
+                    .rootViewController?.present(controller, animated: true)
+            },''')
     replace(harness / 'BUILD', '        "//submodules/BrowserUI",', '''        "//submodules/BrowserUI",
         "//submodules/SettingsUI",
         "//submodules/ItemListUI",
@@ -52,6 +59,29 @@ def prepare(root):
             '        let root = CodexMenuHost()')
     with (harness / 'Sources/CodexMenuHost.swift').open('x') as dst:
         dst.write(Path(__file__).with_name('CodexMenuHost.swift').read_text())
+    # WidgetHarness uses the same rotated CoreList, message nodes and date
+    # headers as a regular conversation. Bring its list host into this one
+    # offline test executable, without any widget runtime, corpus or extension.
+    widgets = root / 'Tests/WidgetHarness'
+    deps = (widgets / 'BUILD').read_text().split('name = "WidgetHarnessLib",', 1)[1].split('visibility =', 1)[0]
+    original = (harness / 'BUILD').read_text().split('name = "ComposerHarnessLib",', 1)[1].split('visibility =', 1)[0]
+    deps = [line for line in re.findall(r'^        "//submodules/.+",$', deps, re.M)
+            if line not in original and 'MessageWidgetStress' not in line]
+    assert any('/ChatHistoryListViewBackend"' in item for item in deps)
+    replace(harness / 'BUILD', '        "//submodules/SettingsUI",',
+            '        "//submodules/SettingsUI",\n' + '\n'.join(deps))
+    sources = harness / 'Sources'
+    for name in ('LunelleTimeline.swift', 'LunelleTimelineItem.swift'):
+        shutil.copy(root / 'submodules/TelegramUI/Sources' / name, sources / name)
+    shutil.copy(widgets / 'Sources/WidgetHarnessContextMenu.swift', sources)
+    post = (widgets / 'Sources/WidgetHarnessPosts.swift').read_text().split('\nenum WidgetHarnessPosts {', 1)[0]
+    assert 'public struct WidgetHarnessPost {' in post and 'enum WidgetHarnessPosts' not in post
+    (sources / 'WidgetHarnessPost.swift').write_text(post)
+    with (sources / 'WidgetHarnessListHost.swift').open('x') as dst:
+        dst.write('import SettingsUI\nimport QuickLook\n')
+        dst.write((widgets / 'Sources/WidgetHarnessListHost.swift').read_text())
+        # A same-file extension can call the official host's private makeItem().
+        dst.write('\n' + Path(__file__).with_name('CodexTimeline.swift').read_text())
     fixture = (account / 'HarnessAccount.swift').read_text()
     assert 'shouldKeepAutoConnection: false' in fixture and 'host: "127.0.0.1", port: 1' in fixture
     assert 'beginWithTestingEnvironment: false' in fixture
@@ -82,12 +112,27 @@ def exercise(app):
     OUT.mkdir()
     uid, model, version = create('Lunelle-Native-Settings')
     report = [f'{model} simulator iOS {version}', 'Production SettingsUI ItemList, disposable offline ComposerHarness account.']
+    failures = set()
 
     def sim(*args, check=True):
         result = subprocess.run(['xcrun', 'simctl', *args], capture_output=True, text=True, check=check)
         if check:
             result.check_returncode()
         return result.stdout.strip()
+
+    def mark_failure(label, reached):
+        # Only expose a missing host member or a test source position.
+        # No simulator log, user content or environment is an artifact.
+        logs = sim('spawn', uid, 'log', 'show', '--last', '130s', '--style', 'compact',
+                   '--predicate', 'process == "ComposerHarness"', check=False)
+        hints = sorted(set(re.findall(r'harness: (?:Shared)?AccountContext\.[a-zA-Z0-9_]+ is not provided'
+                                      r'|(?:CodexMenuHost|WidgetHarnessListHost)\.swift:[0-9]{1,5}', logs)))
+        failures.add(label.split('-', 1)[-1])
+        message = label + ' FAIL after ' + reached + ' ' + ', '.join(hints[:6])
+        print(message, flush=True)
+        report.append(message)
+        (OUT / 'result.txt').write_text('\n'.join(report)+'\n')
+        sim('terminate', uid, BUNDLE, check=False)
 
     try:
         sim('boot', uid)
@@ -100,7 +145,10 @@ def exercise(app):
         display = ['--display=1'] if 'Duo' in model else []
         sim('status_bar', uid, 'override', '--time', '9:41', '--batteryLevel', '100', check=False)
         for theme in ('light', 'dark'):
-            for view in ('overview', 'lower', 'switched'):
+            for view in ('overview', 'lower', 'switched', 'conversation', 'attachment'):
+                if view in failures or ('overview' in failures and view in {'lower', 'switched'}) or (
+                        'conversation' in failures and view == 'attachment'):
+                    continue
                 label = theme+'-'+view
                 print(model, version, label, flush=True)
                 marker.unlink(missing_ok=True)
@@ -116,18 +164,25 @@ def exercise(app):
                 if not marker.exists():
                     # No raw app logs or account contents in artifacts.
                     reached = stage.read_text() if stage.is_file() else 'launch'
-                    if reached not in ('scene', 'postbox', 'profiles', 'icons', 'mounted', 'switches', 'callbacks'):
+                    if reached not in ('scene', 'postbox', 'profiles', 'icons', 'mounted', 'switches', 'callbacks',
+                                       'host', 'seeded', 'projected', 'inserted', 'updated', 'verified', 'opened'):
                         reached = 'launch'
-                    raise RuntimeError('Native menu failed after ' + reached)
+                    mark_failure(label, reached)
+                    continue
                 with Image.open(dest) as image:
                     w, h = image.size
                     center = image.crop((0, h//6, w, h*5//6)).convert('RGB')
                     if max(ImageStat.Stat(center).stddev) < 5:
-                        raise RuntimeError('Empty settings screen')
+                        mark_failure(label, 'empty screen')
+                        continue
                 sim('terminate', uid, BUNDLE)
                 report.append(label + ' PASS')
                 (OUT / 'result.txt').write_text('\n'.join(report)+'\n')
+        if failures:
+            raise RuntimeError('Failed screens: ' + ', '.join(sorted(failures)))
         report += ['Validated the native toolbar and badge switch callbacks.',
+                   'CoreList: live messages, replacement by independent local rows, update, geometry and thumbnail.',
+                   'Activated the photo card, checked chat-scoped history and Quick Look preview.',
                    'Verified real profile rows for a synthetic 64-bit user ID, avatar file DC, own connection DC, mismatched and saved peers.']
         (OUT / 'result.txt').write_text('\n'.join(report)+'\n')
     finally:

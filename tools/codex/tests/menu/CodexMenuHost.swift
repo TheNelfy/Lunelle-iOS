@@ -11,6 +11,7 @@ import Postbox
 import SettingsUI
 import SwiftSignalKit
 import TelegramCore
+import TelegramPresentationData
 
 /// Mount the actual controller with upstream's disposable Postbox account.
 /// The harness already isolates the MTProto transport on loopback.
@@ -18,6 +19,8 @@ final class CodexMenuHost: UIViewController {
     private let settings = HarnessSettings()
     private var session: Disposable?
     private var menu: ItemListController?
+    private var history: WidgetHarnessListHost?
+    private var historyUpdates: Disposable?
     private let args = ProcessInfo.processInfo.arguments
     private var lastSize: CGSize = .zero
     private var lastInsets = UIEdgeInsets.zero
@@ -39,6 +42,20 @@ final class CodexMenuHost: UIViewController {
             self.reached("postbox")
             let context = HarnessAccountContext(account: account, settings: self.settings)
             precondition(!context.account.testingEnvironment)
+            if self.args.contains("conversation") || self.args.contains("attachment") {
+                let host = WidgetHarnessListHost(context: context)
+                self.history = host
+                self.view.backgroundColor = context.sharedContext.currentPresentationData.with {
+                    $0.theme.chat.inputPanel.panelBackgroundColor
+                }
+                self.view.addSubview(host.node.view)
+                self.view.setNeedsLayout()
+                self.view.layoutIfNeeded()
+                self.reached("host")
+                self.historyUpdates = host.exerciseCodexTimeline(openPhoto: self.args.contains("attachment"),
+                    stage: { [weak self] in self?.reached($0) }, ready: { [weak self] in self?.ready() })
+                return
+            }
             self.checkProfileRows()
             self.reached("profiles")
             precondition(LunelleAppearance.icons.count == 4)
@@ -56,10 +73,24 @@ final class CodexMenuHost: UIViewController {
         })
     }
 
-    deinit { self.session?.dispose() }
+    deinit {
+        self.historyUpdates?.dispose()
+        self.session?.dispose()
+    }
+
+    private func ready() {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        try! Data("mounted".utf8).write(to: dir.appendingPathComponent("menu-ready"), options: .atomic)
+    }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if let history {
+            history.node.frame = self.view.bounds
+            history.updateLayout(size: self.view.bounds.size, topInset: self.view.safeAreaInsets.top,
+                                 bottomInset: self.view.safeAreaInsets.bottom)
+            return
+        }
         guard let menu, let window = self.view.window else { return }
         let size = self.view.bounds.size
         let safe = self.view.safeAreaInsets
@@ -104,8 +135,7 @@ final class CodexMenuHost: UIViewController {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
                 let index = self.args.contains("lower") ? 19 : 7
                 precondition(node.listNode.itemNodeAtIndex(index) is ItemListDisclosureItemNode)
-                let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                try! Data("mounted".utf8).write(to: dir.appendingPathComponent("menu-ready"), options: .atomic)
+                self.ready()
             }
         }
     }
