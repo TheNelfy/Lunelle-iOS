@@ -25,3 +25,9 @@
 - [Ручной архив](LOCAL-ARCHIVE.md) и [журнал модерации](MODERATION-LOG.md) остаются отдельными механизмами. Учитывайте конфиденциальность переписки при хранении чужих сообщений.
 
 Код и проверки — [обработка события](tools/codex/history/LunelleCapture.swift), [хранилище](tools/codex/history/LunelleHistoryStore.swift), [проекция в ленту](tools/codex/timeline/LunelleTimeline.swift), [интерфейс](tools/codex/history/LunelleHistoryViewController.swift), [проверки с Postbox](tools/codex/tests/LunelleDeletionTests.swift).
+
+## Как проверяется сохранность файлов
+
+[Тест хранилища](tools/codex/tests/history.swift) открывает файлы, удаляет оригиналы и передаёт оставшиеся открытые дескрипторы в очередь сохранения. Затем для каждой записи сверяются исходные байты, тип и формат. Отдельная проверка заполняет квоту с помощью разреженных файлов, проверяет удаление самого старого вложения и сохранение подписи при превышении размера.
+
+Запустите `bash tools/codex/tests/test.sh upstream` на подготовленном дереве Telegram-iOS. Для всех 12 файлов нужны FFmpeg с libx264, libopus, libwebp и libmp3lame, а также `pdftotext`. Проверки фотографий, анимации, видео, видеокружка, голоса, аудио и документов выполняются на синтетических данных. Доступ к чату или вход в Telegram для этого не требуются.
