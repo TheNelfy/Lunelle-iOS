@@ -32,12 +32,14 @@ xcrun simctl install "$sim" "$app"
 xcrun simctl status_bar "$sim" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100 || true
 data="$(xcrun simctl get_app_container "$sim" "$bundle" data)"
 mark="$data/Documents/ready"
+checks="$data/Documents/inline-checks"
+failures=0
 capture() {
   local mode="$1" theme="$2"
   echo "Checking $mode ($theme)"
   shift 2
   xcrun simctl terminate "$sim" "$bundle" >/dev/null 2>&1 || true
-  rm -f "$mark"
+  rm -f "$mark" "$checks"
   xcrun simctl ui "$sim" appearance "$theme"
   xcrun simctl launch "$sim" "$bundle" -AppleLanguages '(ru)' -AppleLocale ru_RU "$mode" "$theme" "$@"
   for i in {1..100}; do [[ ! -f "$mark" ]] || break; sleep 1; done
@@ -45,11 +47,17 @@ capture() {
     echo "No view readiness marker"
     xcrun simctl io "$sim" screenshot $display "$out/failure-$mode.png" || true
     if [[ -n "$display" ]]; then xcrun simctl io "$sim" screenshot --display=3 "$out/alternate-$mode.png" || true; fi
-    xcrun simctl spawn "$sim" log show --style compact --last 35s --predicate 'process == "CodexRenderer"' | tail -60 || true
+    if [[ -s "$checks" ]]; then cp "$checks" "$out/last-checks.txt"; cat "$checks"; fi
+    xcrun simctl spawn "$sim" log show --style compact --last 180s --predicate 'process == "CodexRenderer"' | grep -Ei 'fatal error|precondition|assertion|exception' | tail -12 || true
     exit 1
   fi
   sleep 0.6
   xcrun simctl io "$sim" screenshot $display "$out/$mode-$theme.png"
+  if [[ "$mode" = inline ]]; then
+    cp "$checks" "$out/inline-$theme.txt"
+    cat "$checks"
+    if grep -q '^FAIL' "$checks" || ! grep -q '^Finished inline checks$' "$checks"; then failures=1; fi
+  fi
   if [[ "$mode" = accounts && "$theme" = light && -n "$display" ]]; then
     mkdir -p "$out/alternate"
     xcrun simctl io "$sim" screenshot --display=3 "$out/alternate/second.png" || true
@@ -89,3 +97,4 @@ for path in files:
         assert min(image.size)>500 and max(image.size)>1000 and max(ImageStat.Stat(image.convert('RGB')).stddev)>10
         print(path.name, image.size)
 PY
+test "$failures" = 0

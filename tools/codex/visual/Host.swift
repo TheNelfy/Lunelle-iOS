@@ -66,9 +66,25 @@ private final class ComposerMount: UIViewController {
 private final class InlineMount: UIViewController {
     private let cards = UIStackView()
     private var activations = 0
+    private var checks: [String] = []
+
+    // The fixture contains no real account data. Record only geometry,
+    // sample counts and the source line of a failed check. Keep the view
+    // alive so CI also has its screenshot on assertion failure.
+    private func record(_ line: String) {
+        self.checks.append(line)
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("inline-checks")
+        try! Data((self.checks.joined(separator: "\n") + "\n").utf8).write(to: file, options: .atomic)
+    }
+
+    private func verifyValue(_ value: Bool, line: Int = #line) {
+        if !value { self.record("FAIL line \(line)") }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        self.record("Starting inline media")
         self.title = "История удалений"
         self.view.backgroundColor = .systemGroupedBackground
         self.cards.axis = .vertical
@@ -104,51 +120,64 @@ private final class InlineMount: UIViewController {
                 var opened: UUID?
                 cell.configure(record, url: url, russian: true, showChat: false) { opened = $0 }
                 let target = cell.contentView.subviews.compactMap { $0 as? LunelleHistoryBubbleView }.first!
-                precondition(target.accessibilityActivate() && opened == record.id)
+                self.verifyValue(target.accessibilityActivate() && opened == record.id)
                 cell.prepareForReuse()
                 opened = nil
                 _ = target.accessibilityActivate()
-                precondition(opened == nil)
+                self.verifyValue(opened == nil)
             }
         }
+        self.record("VoiceOver and reuse exercised")
         self.checkOpus(voice)
     }
 
     private func checkOpus(_ url: URL) {
-        let reader = OggOpusReader(path: url.path)!
+        guard let reader = OggOpusReader(path: url.path) else {
+            self.record("FAIL Opus open")
+            return
+        }
         var left = [Float](repeating: 0, count: 5760)
         var right = left
         var frames: Int32 = 0
         for _ in 0..<100 {
             let count = reader.lunelleRead(left: &left, right: &right, frames: 5760)
-            precondition((0...5760).contains(count))
+            guard (0...5760).contains(count) else {
+                self.record("FAIL Opus read \(count)")
+                return
+            }
             if count == 0 { break }
-            precondition(left.prefix(Int(count)).allSatisfy { $0.isFinite })
-            precondition(right.prefix(Int(count)).allSatisfy { $0.isFinite })
+            self.verifyValue(left.prefix(Int(count)).allSatisfy { $0.isFinite })
+            self.verifyValue(right.prefix(Int(count)).allSatisfy { $0.isFinite })
             frames += count
         }
-        precondition(frames == 4800)
+        self.record("Opus frames \(frames)")
+        self.verifyValue(frames == 4800)
     }
 
     func verify() {
+        self.view.layoutIfNeeded()
         let cards = self.cards.arrangedSubviews
-        precondition(cards.count == 5)
+        self.verifyValue(cards.count == 5)
+        let scale = self.traitCollection.displayScale
         var last: CGFloat = 0
         for (index, card) in cards.enumerated() {
-            precondition(card.frame.minY >= last && card.frame.height >= 44)
+            self.record("Card \(index) y \(card.frame.minY) previous bottom \(last) height \(card.frame.height)")
+            // Compare rendered edges, not two separate floating point
+            // representations of the same pixel at 3x scale.
+            self.verifyValue((card.frame.minY * scale).rounded() >= (last * scale).rounded() && card.frame.height >= 44)
             last = card.frame.maxY
             let bubble = card.subviews[0]
             for style in [UIUserInterfaceStyle.light, .dark] {
                 let traits = UITraitCollection(userInterfaceStyle: style)
-                let surface = bubble.backgroundColor!.resolvedColor(with: traits)
-                precondition(surface.cgColor.alpha == 1)
+                self.verifyValue(bubble.backgroundColor?.resolvedColor(with: traits).cgColor.alpha == 1)
             }
-            precondition(bubble.frame.width <= card.frame.width * 0.9 + 1)
-            precondition(index.isMultiple(of: 2) ? bubble.frame.minX < 1 : abs(bubble.frame.maxX - card.bounds.width) < 1)
-            precondition(card.accessibilityLabel?.contains("Удалено") == true && card.accessibilityActivate())
+            self.verifyValue(bubble.frame.width <= card.frame.width * 0.9 + 1)
+            self.verifyValue(index.isMultiple(of: 2) ? abs(bubble.frame.minX) < 1 : abs(bubble.frame.maxX - card.bounds.width) < 1)
+            self.verifyValue(card.accessibilityLabel?.contains("Удалено") == true && card.accessibilityActivate())
         }
-        precondition(self.activations == cards.count)
-        precondition(cards.last?.accessibilityLabel?.contains("нет локального файла") == true)
+        self.verifyValue(self.activations == cards.count)
+        self.verifyValue(cards.last?.accessibilityLabel?.contains("нет локального файла") == true)
+        self.record("Finished inline checks")
     }
 }
 
