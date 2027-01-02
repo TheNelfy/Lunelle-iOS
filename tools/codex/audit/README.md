@@ -16,6 +16,20 @@ python3 tools/codex/audit/receipt.py Lunelle-Codex.ipa evidence --sha256 "$IPA_S
 
 При установленном Pillow 13.0.0 запустите `python3 tools/codex/audit/icons.py Lunelle-Codex.ipa --sha256 "$IPA_SHA256"`. [Проверка рисунков](icons.py) декодирует ресурсы iOS в памяти, проверяет непрозрачность и sRGB. Для трёх наборов дополнительных иконок, четырёх пар превью и двух ресурсов приветствия сверяются все пиксели. В два резервных PNG для основной иконки Icon Composer добавляет системную подсветку по краям. Для них в отчёте показано среднее абсолютное отклонение по каждому каналу. Отображение готового ресурса из `Assets.car` на домашнем экране iOS требует отдельной проверки.
 
+## Состав приложения и материалы сборки
+
+Чтобы выгрузить две описи [CycloneDX 1.6](https://github.com/CycloneDX/specification/blob/e833d732337dd33aceb45ff1991f896796f1e5e7/schema/bom-1.6.schema.json), подготовьте исходники как на этапе CI и укажите новый каталог для результата. [Скрипт](bom.py) выполняет проверку IPA и сверяет ревизии в Git с отчётом сборки. Он работает локально, без ключей Telegram и сетевых запросов.
+
+```sh
+python3 tools/codex/audit/bom.py Lunelle-Codex.ipa evidence \
+  --sha256 "$IPA_SHA256" --overlay upstream --output inventory
+```
+
+- `device.cdx.json` содержит SHA-256 исходного IPA, его семи исполняемых файлов ARM64 и связи между ними. Системные библиотеки перечислены по путям загрузки. Их поставляет iOS.
+- `inputs.cdx.json` содержит исходную ревизию Telegram-iOS, 14 подмодулей, опорные файлы нативной сборки, объявления загрузок Bazel и граф пакетов из трёх файлов Cargo. Для одной версии пакета связи объединяются по всем трём файлам. Часть этих инструментов и пакетов используется только при сборке.
+
+Обе описи частичные. По ним нельзя определить, какие отдельные функции статически скомпонованных библиотек оказались в машинном коде. Отдельные деревья `third-party` и прямые объявления `bazel_dep` перечислены в `native.txt`.
+
 ## Пробная переподпись
 
 Нужен [apple-codesign 0.29.0](https://github.com/indygreg/apple-platform-rs/releases/tag/apple-codesign%2F0.29.0) и опубликованная SHA-256 для своего архива. На Linux x86_64 использован `apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz` с SHA-256 `dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002`.
@@ -32,7 +46,7 @@ python3 tools/codex/audit/resign.py Lunelle-Codex.ipa \
 - [Проверка gitlinks](../ci/dependencies.py) сравнивает рекурсивные подмодули с исходным коммитом. [Нативный отчёт](native.py) фиксирует дерево `third-party`, Opus 1.6.1, семь прямых скачиваний из GitHub и тринадцать объявлений зависимостей Bazel. Объявленные инструменты сборки могут отсутствовать в самом IPA.
 - Для встроенного OpenH264 2.4.1 перенесено [исправление Cisco](https://github.com/cisco/openh264/commit/63db555e30986e3a5f07871368dc90ae78c27449) для CVE-2025-27091. SHA-256 исходного и исправленного файлов проверяются при наложении патча. `python3 tools/codex/tests/decoder.py upstream` компилирует те же 37 исходников декодера с C++17 и сравнивает пиксели тестового кадра с FFmpeg. Нужен FFmpeg с libx264.
 - [Обновления зависимостей кошелька](wallet.patch) зафиксированы в двух lock-файлах. [Сверка версий](verify.py) сопоставляет три файла Cargo с конечным разрешением Bazel по имени, версии, реестру и SHA-256. В этой версии проверены 238 различных пар пакета и версии.
-- Для проверки RustSec на 1 января 2027 г. использованы `cargo-audit 0.23.0` и [ревизия базы](https://github.com/RustSec/advisory-db/commit/34fdd88ab2b0b18f5b04ff9b38e8c6100351d9ee). На этом срезе после обновлений не обнаружено известных уязвимостей и отозванных версий Rust. Остались два предупреждения о прекращении сопровождения, [basic-toml 0.1.10](https://rustsec.org/advisories/RUSTSEC-2026-0374.html) и [chrono 0.4.45](https://rustsec.org/advisories/RUSTSEC-2026-0543.html).
+- Для проверки RustSec на 2 января 2027 г. использованы `cargo-audit 0.23.0` и [ревизия базы](https://github.com/RustSec/advisory-db/commit/4aa6f0f063d6bc82de71ffb96c2e6ac5477029e2). На этом срезе после обновлений не обнаружено известных уязвимостей и отозванных версий Rust. Остались два предупреждения о прекращении сопровождения, [basic-toml 0.1.10](https://rustsec.org/advisories/RUSTSEC-2026-0374.html) и [chrono 0.4.45](https://rustsec.org/advisories/RUSTSEC-2026-0543.html).
 - Pillow 13.0.0 используется для иконок только при сборке. Хеши колёс macOS ARM64 закреплены в [requirements](../../release/icons-requirements.txt). Опубликовано [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). Скрипты иконок не используют затронутую арифметику ImageMath, Pillow в IPA не включается.
 
 Для повторной проверки Rust подготовьте локальную копию advisory-db и индекс crates.io. При обновлении базы вывод может измениться. Запустите следующие команды с путём к базе в `RUSTSEC_DB`.
