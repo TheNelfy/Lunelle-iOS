@@ -10,6 +10,8 @@
 
 ## Вход и ключи доступа
 
+При входе, включая первый аккаунт, синхронизация контактов выключена. Решение принимается на форме номера. При восстановлении в пустую локальную базу синхронизация также выключена. Существующее решение пользователя сохраняется. Включить её позже можно в настройках конфиденциальности Telegram. Подробнее о [локальных настройках и сетевых запросах](PRIVACY.md).
+
 Ввод номера, запрос и повторная отправка кода идут через [штатный контроллер Telegram](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift#L212). Если Telegram предлагает ключ доступа, [контроллер номера](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift#L206) получает идентификатор сайта от сервера и обращается к AuthenticationServices.
 
 Для входа по ключу iOS должна подтвердить связь подписанного приложения с сайтом. [Официальные домены Telegram](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/Telegram/BUILD#L524) не передают это право независимому идентификатору Codex. В IPA для личной переподписи нет Associated Domains. Для первого входа используйте номер телефона. Подтверждение владельца через Face ID или код устройства при чтении резервной копии — отдельная операция.
