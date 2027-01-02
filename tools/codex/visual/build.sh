@@ -18,11 +18,14 @@ for name in AccountBackupDataAttribute AccountEnvironmentAttribute AccountSortOr
   sed '/^import Postbox$/d' "$src/TelegramCore/Sources/SyncCore/SyncCore_$name.swift" > "$tmp/keychain/$name.swift"
 done
 sed '/^import TelegramCore$/d' "$src/AccountContext/Sources/LunelleAccountBackup.swift" > "$tmp/keychain/backup.swift"
-"${swift[@]}" -typecheck "$tmp"/keychain/*.swift "$src/AccountContext/Sources/LunelleAccountKeychain.swift" tools/codex/tests/records.swift
+# Run the exact application icon setter from the final overlay.
+sed -e '/^import Display$/d' -e '/^import SettingsUI$/d' \
+    "$src/TelegramUI/Sources/LunelleIconSystem.swift" > "$tmp/core/icon-system.swift"
 binding="$src/OpusBinding"
 cp "$binding/PublicHeaders/OpusBinding/OggOpusReader.h" "$tmp/"
 echo 'module OpusBinding { header "OggOpusReader.h" export * }' > "$tmp/module.modulemap"
-views=("$host/Host.swift" "$tmp"/core/*.swift "$src"/TelegramCore/Sources/Utils/Lunelle{MediaTypes,HistoryStore}.swift
+views=("$host/Host.swift" "$host/DeviceChecks.swift" "$tmp"/core/*.swift "$src"/TelegramCore/Sources/Utils/Lunelle{MediaTypes,HistoryStore}.swift
+    "$tmp"/keychain/*.swift "$src/AccountContext/Sources/LunelleAccountKeychain.swift" tools/codex/tests/records.swift
     "$src"/TelegramUI/Sources/Lunelle{Container,LaunchNotice}.swift
     "$src/AccountContext/Sources/LunelleAccountsViewController.swift"
     "$src/TelegramUI/Components/Chat/ChatTextInputPanelNode/Sources/LunelleFormattingToolbar.swift"
@@ -47,12 +50,22 @@ test = Path('tools/codex/tests/LunelleDeletionTests.swift').read_text()
 for token, name in [('voice', 'voice.ogg'), ('video', 'round.mp4')]:
     text = test.split('let '+token+' = try XCTUnwrap(Data(base64Encoded: """')[1].split('"""')[0]
     (app/name).write_bytes(base64.b64decode(''.join(text.split()), validate=True))
-for path in app.glob('*Preview@*png'):
-    shutil.copy(path, app/path.name.replace("Preview", ""))
+for path in app.glob('LunelleRoastPreview@*png'):
+    shutil.copy(path, app/path.name.replace('Preview', ''))
+variants = {}
+for name in ('LunelleTerra', 'LunelleInk', 'LunelleJade'):
+    paths = sorted((Path('upstream/Telegram/Telegram-iOS') / (name+'.alticon')).glob('*.png'))
+    assert len(paths) == 14
+    for path in paths:
+        shutil.copy(path, app/path.name)
+    bases = sorted({x.stem.split('@')[0] for x in paths})
+    assert len(bases) == 6
+    variants[name] = {'CFBundleIconFiles': bases}
 icons = {'CFBundlePrimaryIcon': {'CFBundleIconFiles':['LunelleRoast']},
-         'CFBundleAlternateIcons': {'Lunelle'+d:{'CFBundleIconFiles':['Lunelle'+d]} for d in ['Terra', 'Ink', 'Jade']}}
+         'CFBundleAlternateIcons': variants}
 metadata = dict(CFBundleIdentifier='app.lunelle.codex.renderer', CFBundleExecutable='CodexRenderer', CFBundleName='CodexRenderer',
     CFBundlePackageType='APPL', CFBundleShortVersionString='13.5', CFBundleVersion='1', MinimumOSVersion='15.0',
+    NSFaceIDUsageDescription='Check that account backups stay locked without device authentication.',
     CFBundleSupportedPlatforms=['iPhoneSimulator'], UIDeviceFamily=[1], UILaunchScreen={}, CFBundleIcons=icons,
     UIApplicationSceneManifest={'UIApplicationSupportsMultipleScenes':False,'UISceneConfigurations':{'UIWindowSceneSessionRoleApplication':[{'UISceneConfigurationName':'Default Configuration','UISceneDelegateClassName':'CaptureScene'}]}})
 (app/'Info.plist').write_bytes(plistlib.dumps(metadata))

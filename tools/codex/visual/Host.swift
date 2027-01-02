@@ -211,7 +211,11 @@ private final class InlineMount: UIViewController {
     private func show() {
         guard let window else { return }
         let app = UIApplication.shared
-        if self.args.contains("accounts") || self.args.contains("locked") {
+        if self.args.contains("privacy") {
+            let accounts = LunelleAccountsViewController(russian: true, atLogin: true)
+            window.rootViewController = UINavigationController(rootViewController: accounts)
+            DeviceChecks.privacy(accounts) { self.finish() }
+        } else if self.args.contains("accounts") || self.args.contains("locked") {
             let accounts = LunelleAccountsViewController(russian: true, atLogin: self.args.contains("locked"))
             let nav = UINavigationController(rootViewController: accounts)
             window.rootViewController = nav
@@ -234,13 +238,17 @@ private final class InlineMount: UIViewController {
             let mount = ComposerMount()
             window.rootViewController = UINavigationController(rootViewController: mount)
             self.finish { mount.verify() }
-        } else if self.args.contains("icons") {
+        } else if self.args.contains("icons") || self.args.contains("setIcon") {
             let icons = LunelleAppearancePanel(russian: true, offline: false, supported: { app.supportsAlternateIcons },
                 currentIcon: { app.alternateIconName }, requestIcon: { name, finish in
-                    app.setAlternateIconName(name) { finish($0 == nil) }
+                    LunelleIconSystem.set(name, application: app, completion: finish)
                 })
             window.rootViewController = UINavigationController(rootViewController: icons)
-            self.finish { precondition(LunelleAppearance.icons.count == 4 && LunelleAppearance.icons.allSatisfy { UIImage(named: $0.preview) != nil }) }
+            if self.args.contains("setIcon") {
+                DeviceChecks.changeIcon(app, panel: icons) { self.finish() }
+            } else {
+                self.finish { precondition(LunelleAppearance.icons.count == 4 && LunelleAppearance.icons.allSatisfy { UIImage(named: $0.preview) != nil }) }
+            }
         } else if self.args.contains("launch") {
             let support = try! FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             let storage = try! LunelleContainer.resolve(bundle: Bundle.main.bundleIdentifier!, advertised: [], support: support) { name in

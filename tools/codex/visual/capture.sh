@@ -33,13 +33,14 @@ xcrun simctl status_bar "$sim" override --time "9:41" --dataNetwork wifi --wifiM
 data="$(xcrun simctl get_app_container "$sim" "$bundle" data)"
 mark="$data/Documents/ready"
 checks="$data/Documents/inline-checks"
+system="$data/Documents/system-check"
 failures=0
 capture() {
   local mode="$1" theme="$2"
   echo "Checking $mode ($theme)"
   shift 2
   xcrun simctl terminate "$sim" "$bundle" >/dev/null 2>&1 || true
-  rm -f "$mark" "$checks"
+  rm -f "$mark" "$checks" "$system"
   xcrun simctl ui "$sim" appearance "$theme"
   xcrun simctl launch "$sim" "$bundle" -AppleLanguages '(ru)' -AppleLocale ru_RU "$mode" "$theme" "$@"
   for i in {1..100}; do [[ ! -f "$mark" ]] || break; sleep 1; done
@@ -53,6 +54,11 @@ capture() {
   fi
   sleep 0.6
   xcrun simctl io "$sim" screenshot $display "$out/$mode-$theme.png"
+  if [[ "$mode" = privacy || "$mode" = setIcon ]]; then
+    test -s "$system"
+    cat "$system" | tee -a "$out/system.txt"
+    if ! grep -q '^PASS ' "$system"; then failures=1; fi
+  fi
   if [[ "$mode" = inline ]]; then
     cp "$checks" "$out/inline-$theme.txt"
     cat "$checks"
@@ -86,12 +92,23 @@ kill -INT "$rec"
 wait "$rec" || true
 rec=""
 test -s "$out/history.mp4"
+capture privacy light
+mkdir -p "$out/icons"
+for target in 1 2 3 0; do
+  # Every launch checks the icon selected in the previous process before
+  # asking iOS to change it. Capture the home screen as independent evidence.
+  capture setIcon light "target-$target"
+  mv "$out/setIcon-light.png" "$out/icons/selected-$target.png"
+  xcrun simctl terminate "$sim" "$bundle"
+  sleep 2
+  xcrun simctl io "$sim" screenshot $display "$out/icons/home-$target.png"
+done
 "$RUNNER_TEMP/lunelle-venv/bin/python" - "$out" <<'PY'
 from pathlib import Path
 from PIL import Image, ImageStat
 import sys
 files = list(Path(sys.argv[1]).glob('*.png'))
-assert len(files) == 12
+assert len(files) == 13
 for path in files:
     with Image.open(path) as image:
         assert min(image.size)>500 and max(image.size)>1000 and max(ImageStat.Stat(image.convert('RGB')).stddev)>10
