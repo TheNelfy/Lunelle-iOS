@@ -127,7 +127,7 @@ jobs:
           LUNELLE_CODEX_API_ID: ${{ secrets.LUNELLE_CODEX_API_ID }}
           LUNELLE_CODEX_API_HASH: ${{ secrets.LUNELLE_CODEX_API_HASH }}
         run: python3 tools/release/prepare_release.py upstream configure
-      - name: Run only the fresh welcome, phone entry and locked backup UI checks
+      - name: Check welcome, phone entry, locked backups and re-signed simulator launches
         run: '"$RUNNER_TEMP/lunelle-venv/bin/python" -u tools/codex/tests/signin/run.py'
       - name: Delete ephemeral configuration
         if: always()
@@ -147,6 +147,10 @@ jobs:
             signin-evidence/iphone15/phone.png
             signin-evidence/iphone15/recovery.png
             signin-evidence/iphone15/reopened.png
+            signin-evidence/iphone15/private.png
+            signin-evidence/iphone15/updated.png
+            signin-evidence/iphone15/grouped.png
+            signin-evidence/iphone15/grouped-second.png
           if-no-files-found: warn
           retention-days: 14
 

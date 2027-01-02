@@ -13,6 +13,7 @@ from PIL import Image, ImageStat
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devices import targets
+from resigned import verify_resigned
 from select_composer_simulator import query, select, probe_and_choose
 from release.build_redacted import progress_bucket, note_failure
 from release.prepare_release import CONFIG, checked_pair
@@ -201,6 +202,8 @@ def run(root):
             outcomes.append(exercise(root, label, device, runtime, uid, directory))
         if not all(outcomes):
             raise SystemExit('Incomplete full client sign-in test')
+        if extra:
+            verify_resigned(root, extra[2], extra[1], OUT/'iphone15')
     finally:
         if extra:
             for action in ('shutdown', 'delete'):
